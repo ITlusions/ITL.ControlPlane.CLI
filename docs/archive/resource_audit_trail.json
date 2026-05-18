@@ -1,0 +1,418 @@
+[
+  {
+    "timestamp": "2026-02-01T02:52:54.245480Z",
+    "resource": {
+      "id": "/subscriptions/frontend-prod",
+      "name": "frontend-prod",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "Frontend Production",
+      "resource_guid": "716c1206-a185-4358-acc8-dcacc4f0a48f"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:52:54.260778Z",
+    "resource": {
+      "id": "/subscriptions/frontend-dev",
+      "name": "frontend-dev",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "Frontend Development",
+      "resource_guid": "b1c8860d-2ff9-44e3-83ae-3e14a42b6904"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:52:54.276187Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/compute",
+      "name": "compute",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-prod"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:52:54.292225Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/storage",
+      "name": "storage",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-prod"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:52:54.295600Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/compute",
+      "name": "compute",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-dev"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:52:54.323106Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/storage",
+      "name": "storage",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-dev"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.892320Z",
+    "resource": {
+      "id": "/subscriptions/frontend-prod",
+      "name": "frontend-prod",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "Frontend Production",
+      "resource_guid": "a9b2dd5a-9913-4333-868b-d16e80c7de92"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.917980Z",
+    "resource": {
+      "id": "/subscriptions/frontend-dev",
+      "name": "frontend-dev",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "Frontend Development",
+      "resource_guid": "e7c90dda-da48-4cd4-9b1f-3c4c112a8f08"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.933070Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/compute",
+      "name": "compute",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-prod"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.948892Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/storage",
+      "name": "storage",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-prod"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.951616Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/compute",
+      "name": "compute",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-dev"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:53:48.964241Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/storage",
+      "name": "storage",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/frontend-dev"
+    },
+    "creator": {
+      "client_id": "frontend-app",
+      "user_id": "alice@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.166984Z",
+    "resource": {
+      "id": "/subscriptions/api-prod",
+      "name": "api-prod",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "API Production",
+      "resource_guid": "902b52bb-9fff-40e5-a070-6740d79ed5f8"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.170602Z",
+    "resource": {
+      "id": "/subscriptions/api-staging",
+      "name": "api-staging",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "API Staging",
+      "resource_guid": "fb7247ad-075a-40a6-8fe8-f3dc72b468cb"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.196796Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/gateway",
+      "name": "gateway",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/api-prod"
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "westeurope"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.211647Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/integration",
+      "name": "integration",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/api-prod"
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "westeurope"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.226855Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/gateway",
+      "name": "gateway",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/api-staging"
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "westeurope"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.241922Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/integration",
+      "name": "integration",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/api-staging"
+    },
+    "creator": {
+      "client_id": "api-gateway",
+      "user_id": "bob@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "westeurope"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.258080Z",
+    "resource": {
+      "id": "/subscriptions/db-prod",
+      "name": "db-prod",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "db-manager",
+      "user_id": "charlie@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "display_name": "Database Production",
+      "resource_guid": "fa901f8f-f9dd-43c5-89ae-375a6eca76f0"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.273418Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/primary",
+      "name": "primary",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/db-prod"
+    },
+    "creator": {
+      "client_id": "db-manager",
+      "user_id": "charlie@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "eastus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.288331Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/replica",
+      "name": "replica",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/db-prod"
+    },
+    "creator": {
+      "client_id": "db-manager",
+      "user_id": "charlie@acme.com",
+      "tenant_id": "acme"
+    },
+    "metadata": {
+      "location": "westeurope"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.291395Z",
+    "resource": {
+      "id": "/subscriptions/platform-core",
+      "name": "platform-core",
+      "type": "subscription",
+      "subscription_id": null
+    },
+    "creator": {
+      "client_id": "platform-admin",
+      "user_id": "diana@global-systems.com",
+      "tenant_id": "global-systems"
+    },
+    "metadata": {
+      "display_name": "Platform Core",
+      "resource_guid": "e9a52f41-ad65-430e-89de-b3630b41a97d"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.294260Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/infrastructure",
+      "name": "infrastructure",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/platform-core"
+    },
+    "creator": {
+      "client_id": "platform-admin",
+      "user_id": "diana@global-systems.com",
+      "tenant_id": "global-systems"
+    },
+    "metadata": {
+      "location": "centralus"
+    }
+  },
+  {
+    "timestamp": "2026-02-01T02:54:03.319516Z",
+    "resource": {
+      "id": "/subscriptions/unknown/resourceGroups/monitoring",
+      "name": "monitoring",
+      "type": "resourcegroup",
+      "subscription_id": "/subscriptions/platform-core"
+    },
+    "creator": {
+      "client_id": "platform-admin",
+      "user_id": "diana@global-systems.com",
+      "tenant_id": "global-systems"
+    },
+    "metadata": {
+      "location": "centralus"
+    }
+  }
+]

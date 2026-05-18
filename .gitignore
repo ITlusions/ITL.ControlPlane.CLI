@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Ruff / Black
+.ruff_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Docker
+*.tar
+
+# Secrets / local config
+.env
+*.env.local
+token_cache/

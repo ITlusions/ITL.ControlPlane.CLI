@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "itlc"
+version = "2.0.0"
+description = "ITL Control Plane CLI — unified management tool for ITL platform"
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [
+    {name = "ITlusions", email = "info@itlusions.com"}
+]
+keywords = ["kubernetes", "oidc", "keycloak", "controlplane", "itlusions", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.0.0",
+    "requests>=2.25.0",
+    "pyyaml>=6.0",
+    "colorama>=0.4.4",
+    "cryptography>=38.0",
+    "python-dateutil>=2.8",
+]
+
+[project.optional-dependencies]
+arm = [
+    "itl-controlplane-sdk>=2.0.0",
+]
+policy = [
+    "itl-policy-builder>=1.0.0",
+]
+seed = [
+    "itl-controlplane-sdk>=2.0.0",
+]
+all = [
+    "itl-controlplane-sdk>=2.0.0",
+    "itl-policy-builder>=1.0.0",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "black>=23.0",
+    "ruff>=0.1.0",
+]
+
+[project.scripts]
+itlc = "itlc.__main__:cli"
+
+[project.urls]
+Homepage = "https://github.com/ITlusions/ITL.ControlPlane.CLI"
+Repository = "https://github.com/ITlusions/ITL.ControlPlane.CLI"
+"Bug Reports" = "https://github.com/ITlusions/ITL.ControlPlane.CLI/issues"
+ITlusions = "https://www.itlusions.com"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I"]
