@@ -73,10 +73,11 @@ users:
       exec:
         apiVersion: client.authentication.k8s.io/v1beta1
         args:
+          - oidc-login
           - get-token
           - '--oidc-issuer-url=https://sts.itlusions.com/realms/itlusions'
           - '--oidc-client-id=kubernetes-oidc'
-        command: kubectl-oidc_login
+        command: kubectl
         env: null
         interactiveMode: IfAvailable
         provideClusterInfo: false
@@ -98,7 +99,7 @@ users:
         self.arch = platform.machine().lower()
         self.home_dir = Path.home()
         self.kubectl_dir = self.home_dir / ".kubectl"
-        self.plugins_dir = self.kubectl_dir / "plugins"
+        self.plugins_dir = self.kubectl_dir / "plugins" if self.system == "windows" else self.home_dir / ".local" / "bin"
         self.kubectl_exe = None  # Will store full path if manually installed
         self.kubeconfig_path = self.home_dir / ".kube" / "config"
         
@@ -109,7 +110,7 @@ users:
         self.oidc_config = {
             "issuer_url": "https://sts.itlusions.com/realms/itlusions",
             "client_id": "kubernetes-oidc",
-            "extra_scopes": "email,profile,groups",
+            "extra_scopes": "email,profile",
             "username_claim": "preferred_username",
             "groups_claim": "groups"
         }
@@ -402,7 +403,10 @@ users:
             
             if self.system == "windows":
                 url = f"https://github.com/int128/kubelogin/releases/download/{version}/kubelogin_windows_amd64.zip"
-                return self._download_and_extract_zip(url, "kubelogin.exe", "kubectl-oidc_login.exe")
+                installed = self._download_and_extract_zip(url, "kubelogin.exe", "kubectl-oidc_login.exe")
+                if installed:
+                    self._add_plugins_dir_to_path()
+                return installed
             elif self.system == "darwin":
                 # macOS uses arm64 for Apple Silicon, amd64 for Intel
                 arch = "arm64" if self.arch in ["arm64", "aarch64"] else "amd64"
@@ -417,10 +421,18 @@ users:
             print(f"{Colors.RED}❌ Failed to install kubelogin: {e}{Colors.END}")
             return False
 
+    def _add_plugins_dir_to_path(self):
+        """Make the kubectl plugin directory discoverable on Windows."""
+        plugins_dir_str = str(self.plugins_dir)
+        current_path = os.environ.get("PATH", "")
+        if plugins_dir_str not in current_path.split(";"):
+            os.environ["PATH"] = f"{plugins_dir_str};{current_path}"
+        self._add_to_user_path_permanently(plugins_dir_str)
+
     def _download_and_extract_zip(self, url, source_name, target_name):
         """Download and extract ZIP file."""
         self.plugins_dir.mkdir(parents=True, exist_ok=True)
-        
+
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
             urllib.request.urlretrieve(url, tmp.name)
             
@@ -481,9 +493,7 @@ users:
             "--exec-arg=get-token",
             f"--exec-arg=--oidc-issuer-url={self.oidc_config['issuer_url']}",
             f"--exec-arg=--oidc-client-id={self.oidc_config['client_id']}",
-            f"--exec-arg=--oidc-extra-scope={self.oidc_config['extra_scopes']}",
-            f"--exec-arg=--oidc-username-claim={self.oidc_config['username_claim']}",
-            f"--exec-arg=--oidc-groups-claim={self.oidc_config['groups_claim']}"
+            *[f"--exec-arg=--oidc-extra-scope={scope}" for scope in self.oidc_config['extra_scopes'].split(',')]
         ]
         
         result = self.run_command(oidc_args, capture_output=False)

@@ -32,6 +32,9 @@ pip install "itlc[all]"
 # Login interactively (browser)
 itlc login
 
+# Login without a local browser (device code)
+itlc login --device
+
 # Who am I?
 itlc whoami
 

@@ -10,7 +10,7 @@ ITLC provides built-in OIDC (OpenID Connect) authentication for Kubernetes clust
 
 - **Two Authentication Methods**:
   - **Python-based**: No external dependencies, pure Python OIDC flow
-  - **Binary-based**: Using `kubectl-oidc_login` plugin (kubelogin)
+  - **Binary-based**: Using the `kubectl oidc-login` plugin (kubelogin)
 
 - **Two Access Modes**:
   - **Direct**: Connect directly to the cluster API
@@ -106,7 +106,7 @@ itlc configure oidc --cluster-name my-cluster
 
 ### 3. Using Binary OIDC Authentication
 
-Requires `kubectl-oidc_login` plugin:
+Requires the `kubectl oidc-login` plugin (kubelogin):
 
 ```bash
 # Install kubelogin (if not already installed)
@@ -115,6 +115,8 @@ Requires `kubectl-oidc_login` plugin:
 # Use the binary OIDC context
 kubectl --context=itl get nodes
 ```
+
+**Linux:** `itlc configure oidc` installs kubelogin to `~/.local/bin` (kubelogin is looked up on PATH). Make sure `~/.local/bin` is on PATH, or install kubelogin manually. `itlc configure oidc` merges with an existing `~/.kube/config` (backup kept as `config.config.backup`); when no kubeconfig exists, it writes the embedded default.
 
 ## Setup Kubeconfig Manually
 
@@ -145,8 +147,9 @@ users:
     user:
       exec:
         apiVersion: client.authentication.k8s.io/v1beta1
-        command: kubectl-oidc_login
+        command: kubectl
         args:
+          - oidc-login
           - get-token
           - '--oidc-issuer-url=https://sts.itlusions.com/realms/itlusions'
           - '--oidc-client-id=kubernetes-oidc'
@@ -192,8 +195,9 @@ users:
     user:
       exec:
         apiVersion: client.authentication.k8s.io/v1beta1
-        command: kubectl-oidc_login
+        command: kubectl
         args:
+          - oidc-login
           - get-token
           - '--oidc-issuer-url=https://sts.itlusions.com/realms/itlusions'
           - '--oidc-client-id=kubernetes-oidc'

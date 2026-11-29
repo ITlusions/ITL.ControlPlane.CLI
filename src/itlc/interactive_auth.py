@@ -62,16 +62,19 @@ class InteractiveAuth:
     Similar to Azure CLI 'az login' experience.
     """
     
-    def __init__(self, keycloak_url: str, realm: str, client_id: str = 'itl-cli'):
+    def __init__(self, keycloak_url: str, realm: str, client_id: str = 'itl-cli',
+                 context_file: Optional[Path] = None):
         self.keycloak_url = keycloak_url.rstrip('/')
         self.realm = realm
         self.client_id = client_id
         self.callback_port = 8765
         self.redirect_uri = f'http://localhost:{self.callback_port}/callback'
-        
-        # Context storage
+
+        # Context storage - a distinct client_id (e.g. "forgejo" for itlc git) gets its own
+        # context file by default, so logging in for one purpose never clobbers another's
+        # cached token/refresh_token.
         self.context_dir = Path.home() / '.itl'
-        self.context_file = self.context_dir / 'context.json'
+        self.context_file = context_file or (self.context_dir / 'context.json')
         self.context_dir.mkdir(parents=True, exist_ok=True)
     
     def _generate_pkce_pair(self) -> tuple:
@@ -186,6 +189,89 @@ class InteractiveAuth:
         finally:
             server.server_close()
     
+    def device_login(self, realm: Optional[str] = None) -> Optional[Dict]:
+        """
+        Login via OAuth 2.0 Device Authorization Grant (RFC 8628).
+        Works without a local browser; the user approves on any device.
+
+        Returns:
+            Token response or None on failure
+        """
+        if realm:
+            self.realm = realm
+
+        base_url = f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect"
+        print(f"[*] Starting device login for realm: {self.realm}")
+
+        try:
+            response = requests.post(
+                f"{base_url}/auth/device",
+                data={'client_id': self.client_id, 'scope': 'openid profile email'},
+                timeout=10,
+            )
+        except requests.RequestException as e:
+            print(f"[✗] Device authorization error: {e}")
+            return None
+
+        if response.status_code != 200:
+            print(f"[✗] Device authorization failed: {response.status_code}")
+            print(f"    {response.text}")
+            return None
+
+        device = response.json()
+        verification_url = device.get('verification_uri_complete') or device['verification_uri']
+        print("[*] To sign in, open this URL on any device and enter the code:")
+        print(f"\n    {verification_url}")
+        print(f"    Code: {device['user_code']}\n")
+        print("[!] Only continue if you started this login yourself.")
+
+        interval = device.get('interval', 5)
+        deadline = time.time() + device.get('expires_in', 600)
+
+        while time.time() < deadline:
+            time.sleep(interval)
+            try:
+                response = requests.post(
+                    f"{base_url}/token",
+                    data={
+                        'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+                        'device_code': device['device_code'],
+                        'client_id': self.client_id,
+                    },
+                    timeout=10,
+                )
+            except requests.RequestException as e:
+                print(f"[✗] Token polling error: {e}")
+                return None
+
+            if response.status_code == 200:
+                token_response = response.json()
+                print("[✓] Login successful!")
+                self._save_context(token_response)
+                return token_response
+
+            try:
+                error = response.json().get('error')
+            except ValueError:
+                error = None
+
+            if error == 'authorization_pending':
+                continue
+            if error == 'slow_down':
+                interval += 5
+                continue
+
+            if error == 'access_denied':
+                print("[✗] Login was denied.")
+            elif error == 'expired_token':
+                print("[✗] Login code expired. Please try again.")
+            else:
+                print(f"[✗] Token request failed: {response.status_code} {error or response.text}")
+            return None
+
+        print("[✗] Login code expired. Please try again.")
+        return None
+
     def _save_context(self, token_response: Dict):
         """Save authentication context"""
         context = {

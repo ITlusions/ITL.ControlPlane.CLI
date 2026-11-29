@@ -70,7 +70,7 @@ itlc get-token
 |--------|----------|---------|
 | **Interactive** | Developer workstations | `itlc login` |
 | **Service Account** | CI/CD pipelines | `KEYCLOAK_CLIENT_ID=...` |
-| **Device Code** | Headless servers | `itlc login --device-code` |
+| **Device Code** | Headless servers | `itlc login --device` |
 
 ## 📖 Related Documentation
 

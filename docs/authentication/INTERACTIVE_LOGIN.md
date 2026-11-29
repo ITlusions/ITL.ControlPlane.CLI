@@ -38,6 +38,24 @@ itlc login --keycloak-url=https://auth.example.com --realm=dev
 3. Returns to terminal with success message
 4. Token saved to `~/.itl/context.json`
 
+### 1b. Device Code Login (no local browser)
+
+Use this on headless machines, SSH sessions, or containers where no local browser is available:
+
+```bash
+itlc login --device
+itlc login --device --realm=production
+```
+
+**What happens:**
+1. The CLI prints a verification URL and a user code
+2. Open the URL on any device, sign in, and enter the code
+3. The CLI polls Keycloak until you finish, then saves the token to `~/.itl/context.json`
+
+Requirements:
+- The `itl-cli` client in the target realm must have **OAuth 2.0 Device Authorization Grant** enabled.
+- Only enter a code you requested yourself. Device code flows are a common phishing target; if the CLI shows a code you did not start, stop.
+
 ### 2. Check Who You Are
 
 ```bash

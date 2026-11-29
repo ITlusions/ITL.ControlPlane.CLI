@@ -50,31 +50,25 @@ The setup tool tries multiple installation methods:
 
 **Manual Installation:**
 
+The CLI uses the int128 kubelogin binary, installed as `kubectl-oidc_login` (`.exe` on Windows). Do not use the Azure kubelogin release.
+
 **Windows:**
 ```powershell
-# Download latest release
-$url = "https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-win-amd64.zip"
+$url = "https://github.com/int128/kubelogin/releases/latest/download/kubelogin_windows_amd64.zip"
 Invoke-WebRequest -Uri $url -OutFile "kubelogin.zip"
-Expand-Archive kubelogin.zip -DestinationPath "$env:USERPROFILE\.krew\bin\"
-```
-
-**macOS:**
-```bash
-# Using Homebrew
-brew install Azure/kubelogin/kubelogin
-
-# Or manual download
-curl -LO https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-darwin-amd64.zip
-unzip kubelogin-darwin-amd64.zip
-sudo mv bin/darwin_amd64/kubelogin /usr/local/bin/
+Expand-Archive kubelogin.zip -DestinationPath "$env:TEMP\kubelogin"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.kubectl\plugins" | Out-Null
+Move-Item "$env:TEMP\kubelogin\kubelogin.exe" "$env:USERPROFILE\.kubectl\plugins\kubectl-oidc_login.exe" -Force
 ```
 
 **Linux:**
 ```bash
-curl -LO https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip
-unzip kubelogin-linux-amd64.zip
-sudo mv bin/linux_amd64/kubelogin /usr/local/bin/
+curl -LO https://github.com/int128/kubelogin/releases/latest/download/kubelogin_linux_amd64.zip
+unzip kubelogin_linux_amd64.zip kubelogin
+sudo mv kubelogin /usr/local/bin/kubectl-oidc_login
 ```
+
+Verify with `kubectl plugin list`; it should list `kubectl-oidc_login`.
 
 ### OIDC Authentication Issues
 

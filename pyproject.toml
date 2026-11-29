@@ -33,19 +33,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-arm = [
-    "itl-controlplane-sdk>=2.0.0",
-]
-policy = [
-    "itl-policy-builder>=1.0.0",
-]
-seed = [
-    "itl-controlplane-sdk>=2.0.0",
-]
-all = [
-    "itl-controlplane-sdk>=2.0.0",
-    "itl-policy-builder>=1.0.0",
-]
+# arm/policy/seed used to be optional-dependency extras bundled in this package - they're now
+# independent plugin packages in the ITL.ControlPlane.CLI.Plugins repo, installed via
+# `itlc plugins install <name>` (see src/itlc/plugin_manager.py), not extras of itlc itself.
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",

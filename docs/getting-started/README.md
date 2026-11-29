@@ -125,6 +125,25 @@ token_cache_dir: ~/.itl/token-cache
 EOF
 ```
 
+### kubectl itl Plugin
+
+`scripts/kubectl-itl.py` forwards `kubectl itl <args>` to `itlc`. `itlc` must be on PATH.
+
+Linux / WSL:
+```bash
+cp scripts/kubectl-itl.py ~/.local/bin/kubectl-itl
+chmod +x ~/.local/bin/kubectl-itl
+kubectl itl --help
+```
+
+Windows (kubectl only finds `.exe` plugins):
+```powershell
+pip install pyinstaller
+pyinstaller --onefile scripts\kubectl-itl.py --name kubectl-itl
+Copy-Item .\dist\kubectl-itl.exe "$HOME\.kubectl\plugins\"
+kubectl itl --help
+```
+
 ## 📊 Architecture Overview
 
 ```
@@ -172,7 +191,7 @@ itlc --version
 itlc clear-cache --all
 
 # Try device code flow (headless)
-itlc login --device-code
+itlc login --device
 
 # Check logs
 itlc login --debug

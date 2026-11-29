@@ -16,6 +16,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import click
 
@@ -26,6 +27,7 @@ from .interactive_auth import InteractiveAuth
 from .clusters import ClustersManager, OIDC_CONTEXTS
 from .cluster_commands import cluster
 from .core_commands import tenant, subscription, resourcegroup, location, managementgroup
+from . import plugin_manager
 
 # ── ASCII banner ──────────────────────────────────────────────────────────────
 
@@ -77,7 +79,7 @@ def cli(ctx: click.Context) -> None:
 
     \b
     Authentication:
-        login            Interactive OIDC login (browser)
+        login            Interactive OIDC login (browser) - add --scope git for git push access
         get-token        Get service account token
         whoami           Show current auth status
         inspect          Inspect / decode a JWT
@@ -90,6 +92,11 @@ def cli(ctx: click.Context) -> None:
         configure        Configure OIDC and kubeconfig
 
     \b
+    Git (git.itlusions.com):
+        login --scope git             Log in for git push access - no Personal Access Token
+        git credential                (used internally by git itself, not run by hand)
+
+    \b
     Core Resources:
         tenant           Manage tenants
         subscription     Manage subscriptions
@@ -98,16 +105,11 @@ def cli(ctx: click.Context) -> None:
         managementgroup  Manage management groups
 
     \b
-    ARM Templates  [requires: itlc[arm]]:
-        arm              Deploy or convert ARM templates
-
-    \b
-    Policy  [requires: itlc[policy]]:
-        policy           Generate and deploy governance policies
-
-    \b
-    Database  [requires: itlc[seed]]:
-        seed             Seed ControlPlane database
+    Plugins (arm, policy, seed, ...):
+        plugins available   List plugins and install status
+        plugins install     Install a plugin, e.g. 'itlc plugins install arm'
+        plugins list        List loaded plugins
+        See https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins
 
     \b
     Environment Variables:
@@ -291,38 +293,71 @@ def cache_list():
         sys.exit(1)
 
 
+def _resolve_scopes(scope_name: Optional[str]) -> list:
+    from .login_scopes import SCOPES, DEFAULT_SCOPE
+    if scope_name == "all":
+        return list(SCOPES.items())
+    name = scope_name or DEFAULT_SCOPE
+    if name not in SCOPES:
+        print_error(f"Unknown scope '{name}'. Choices: {', '.join(SCOPES)}, all")
+        sys.exit(1)
+    return [(name, SCOPES[name])]
+
+
 @cli.command()
 @click.option("--realm", help="Realm to login to")
 @click.option("--keycloak-url", help="Keycloak URL")
-def login(realm, keycloak_url):
-    """Interactive login with browser (Azure CLI-style)."""
+@click.option("--device", is_flag=True, help="Use device code login (no local browser needed)")
+@click.option(
+    "--scope", "scope_name", default=None,
+    help="What to log into: 'controlplane' (default), 'git' (git push, no PAT), or 'all'.",
+)
+def login(realm, keycloak_url, device, scope_name):
+    """Interactive login with browser (Azure CLI-style), or device code with --device.
+
+    \b
+    Scopes (--scope):
+        controlplane   ITL Control Plane API (default)
+        git            git push access to git.itlusions.com - no Personal Access Token
+        all            log into every scope, one after another
+    """
     try:
         keycloak_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, realm)
-        token_response = auth.login(realm)
-        if token_response:
-            print_success("Authentication successful!")
-            print_info(f"Realm: {realm}")
-            print_info("Use 'itlc whoami' to see user info")
-        else:
-            print_error("Authentication failed")
-            sys.exit(1)
+        scopes = _resolve_scopes(scope_name)
+
+        for name, scope in scopes:
+            print_info(f"Logging in: {scope.description}")
+            auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+            token_response = auth.device_login(realm) if device else auth.login(realm)
+            if not token_response:
+                print_error(f"Authentication failed for scope '{name}'")
+                sys.exit(1)
+            print_success(f"Logged in: {scope.description}")
+
+        if any(name == "git" for name, _ in scopes):
+            from .git_credential import FORGEJO_HOST
+            print_info(
+                f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper "!itlc git credential"'
+            )
+        print_info("Use 'itlc whoami' to see user info")
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)
 
 
 @cli.command()
-def whoami():
+@click.option("--scope", "scope_name", default=None, help="Which login to inspect (default: controlplane).")
+def whoami(scope_name):
     """Show current user information."""
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, realm)
+        _, scope = _resolve_scopes(scope_name)[0]
+        auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
         context = auth.get_context()
         if not context:
-            print_info("Not logged in. Run 'itlc login' first.")
+            print_info(f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first.")
             sys.exit(1)
         id_token = context.get("id_token")
         if id_token:
@@ -342,14 +377,16 @@ def whoami():
 
 
 @cli.command()
-def logout():
+@click.option("--scope", "scope_name", default=None, help="Which login to clear: a name, or 'all' (default: controlplane).")
+def logout(scope_name):
     """Logout and clear authentication context."""
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, realm)
-        auth.clear_context()
-        print_success("Logged out successfully")
+        for name, scope in _resolve_scopes(scope_name):
+            auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+            auth.clear_context()
+            print_success(f"Logged out: {scope.description}")
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)
@@ -447,6 +484,43 @@ def realm_show():
         sys.exit(1)
 
 
+# ── git group (Forgejo push access via short-lived Keycloak tokens) ────────────
+#
+# Logging in is unified under `itlc login --scope git` (and `itlc whoami`/`logout --scope
+# git`) - this group only holds `credential`, the one subcommand git itself needs to invoke
+# automatically as a credential helper.
+
+@cli.group()
+def git():
+    """Git credential helper for git.itlusions.com - no Personal Access Token.
+
+    \b
+    One-time setup:
+        itlc login --scope git           Browser login (or --device for headless)
+        git config --global credential.https://git.itlusions.com.helper "!itlc git credential"
+
+    After that, `git push`/`git pull` against git.itlusions.com just works - git calls
+    this helper itself and gets a fresh short-lived token each time, automatically
+    refreshed, never stored as a long-lived credential.
+    """
+
+
+@git.command("credential", context_settings={"ignore_unknown_options": True})
+@click.argument("operation")
+@click.option("--realm", help="Realm")
+@click.option("--keycloak-url", help="Keycloak URL")
+def git_credential_cmd(operation, realm, keycloak_url):
+    """Git credential-helper protocol implementation - not meant to be run by hand.
+
+    Registered via:
+        git config --global credential.https://git.itlusions.com.helper "!itlc git credential"
+    """
+    from . import git_credential
+    keycloak_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
+    realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
+    git_credential.credential_helper(keycloak_url, realm, operation)
+
+
 # ── configure group ───────────────────────────────────────────────────────────
 
 @cli.group()
@@ -463,23 +537,18 @@ def configure_oidc(python_only, cluster_name, server, no_test):
     """Setup OIDC authentication contexts for kubectl."""
     try:
         from .kubectl_oidc_setup import KubectlOIDCSetup
-        print_info("Setting up OIDC authentication for kubectl...")
         setup = KubectlOIDCSetup()
-        kubeconfig_path = Path.home() / ".kube" / "config"
-        if not kubeconfig_path.exists():
-            kubeconfig_path.parent.mkdir(parents=True, exist_ok=True)
-            kubeconfig_path.write_text(setup.DEFAULT_CLUSTER_CONFIG)
-            print_success("Created kubeconfig with OIDC contexts")
-        else:
-            print_info("Kubeconfig exists — merge OIDC contexts manually if needed")
-        print_success("OIDC authentication configured!")
-        contexts = [("itl-python", "Python OIDC", "Direct")]
-        if not python_only:
-            contexts.append(("itl", "Binary OIDC (kubelogin)", "Direct"))
-        for ctx_name, desc, access in contexts:
-            click.echo(f"  {Colors.CYAN}{ctx_name:<25}{Colors.END} {desc:<30} ({access})")
+        ok = setup.run_setup(
+            cluster_context=cluster_name,
+            test_auth=not no_test,
+            download_config=not setup.kubeconfig_path.exists(),
+            python_only=python_only,
+        )
     except Exception as exc:
         print_error(str(exc))
+        sys.exit(1)
+    if not ok:
+        print_error("OIDC configuration failed")
         sys.exit(1)
 
 
@@ -493,57 +562,64 @@ cli.add_command(location)
 cli.add_command(managementgroup)
 
 
-# ── Optional plugins ──────────────────────────────────────────────────────────
+# ── plugins group ───────────────────────────────────────────────────────────
+#
+# itlc has no built-in knowledge of any specific plugin (arm/policy/seed/anything else) - each
+# is an independently-versioned package in https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins
+# (mirrors spotinfo-cli-plugins for spot-cli), discovered purely via the "itlc.plugins" entry
+# point once installed. See plugin_manager.py.
 
-def _add_missing_plugin_stub(group_name: str, package: str, reason: str) -> None:
-    """Register a placeholder group that prints an install hint."""
+@cli.group()
+def plugins():
+    """Manage itlc plugins (arm, policy, seed, ...) - see the ITL.ControlPlane.CLI.Plugins repo."""
 
-    @click.group(name=group_name, invoke_without_command=True)
-    @click.pass_context
-    def _stub(ctx: click.Context) -> None:
-        click.echo(
-            f"{Colors.YELLOW}⚠{Colors.END}  '{group_name}' requires '{package}'.\n"
-            f"   Install with:  pip install itlc[{group_name}]\n"
-            f"   Reason: {reason}",
-            err=True,
-        )
+
+@plugins.command("list")
+def plugins_list():
+    """List plugins currently loaded (installed and importable)."""
+    loaded = plugin_manager.list_loaded()
+    if not loaded:
+        print_info("No plugins installed. Run 'itlc plugins available' to see what's offered.")
+        return
+    click.echo(f"\n{Colors.BOLD}Loaded plugins:{Colors.END}\n")
+    for name, entry_point in sorted(loaded):
+        click.echo(f"{name:<15} {entry_point}")
+
+
+@plugins.command("available")
+@click.option("--index", default=None, help="Plugin index: git URL or local directory with metadata.json")
+def plugins_available(index):
+    """List plugins in the index, with install status."""
+    try:
+        for name, version, installed, description in plugin_manager.list_available(index or plugin_manager.default_index()):
+            status = f"{Colors.GREEN}installed{Colors.END}" if installed else "not installed"
+            click.echo(f"{name} {version} ({status}): {description}")
+    except Exception as exc:
+        print_error(str(exc))
         sys.exit(1)
 
-    cli.add_command(_stub)
 
-
-def _register_arm_plugin() -> None:
-    """arm — ARM template deployment and conversion (itl-controlplane-sdk)."""
+@plugins.command("install")
+@click.argument("name")
+@click.option("--source", type=click.Choice(["git", "registry"]), default="git")
+@click.option("--index", default=None, help="Plugin index: git URL or local directory with metadata.json")
+@click.option("--ref", default="main", help="git ref, for --source git")
+@click.option("--registry-url", default=None, help="Package index URL, for --source registry")
+def plugins_install(name, source, index, ref, registry_url):
+    """Install a plugin by name, from the index's git repo or a package registry."""
     try:
-        from itlc.plugins.arm import arm
-        cli.add_command(arm)
-    except ImportError as exc:
-        _add_missing_plugin_stub("arm", "itlc[arm]", str(exc))
+        code = plugin_manager.install(index or plugin_manager.default_index(), name, source, ref, registry_url)
+    except Exception as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    if code != 0:
+        sys.exit(code)
+    print_success(f"Installed '{name}' - run 'itlc plugins list' to confirm, 'itlc {name} --help' to use it")
 
 
-def _register_policy_plugin() -> None:
-    """policy — governance policy generation and deployment (itl-policy-builder)."""
-    try:
-        from itlc.plugins.policy import policy
-        cli.add_command(policy)
-    except ImportError as exc:
-        _add_missing_plugin_stub("policy", "itlc[policy]", str(exc))
+# ── Load installed plugins into the CLI ──────────────────────────────────────
 
-
-def _register_seed_plugin() -> None:
-    """seed — database seeding (itl-controlplane-sdk)."""
-    try:
-        from itlc.plugins.seed import seed
-        cli.add_command(seed)
-    except ImportError as exc:
-        _add_missing_plugin_stub("seed", "itlc[seed]", str(exc))
-
-
-# ── Wire optional plugins ─────────────────────────────────────────────────────
-
-_register_arm_plugin()
-_register_policy_plugin()
-_register_seed_plugin()
+plugin_manager.load_installed_plugins(cli)
 
 
 if __name__ == "__main__":

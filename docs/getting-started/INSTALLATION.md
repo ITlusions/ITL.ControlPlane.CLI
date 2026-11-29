@@ -112,7 +112,7 @@ ITlusions Kubernetes OIDC Setup Tool v1.0.0
 
 Checking operating system... Windows detected
 Checking kubectl installation... Found at C:\Users\user\.local\bin\kubectl.exe
-Checking kubelogin plugin... Found at C:\Users\user\.krew\bin\kubectl-oidc_login.exe
+Checking kubelogin plugin... Found at C:\Users\user\.kubectl\plugins\kubectl-oidc_login.exe
 Configuring OIDC authentication...
 Cluster configuration updated
 User configuration updated  
@@ -212,11 +212,14 @@ users:
   user:
     exec:
       apiVersion: client.authentication.k8s.io/v1beta1
-      command: ..\\.kubectl\\plugins\\kubectl-oidc_login.exe
+      command: kubectl
       args:
+      - oidc-login
       - get-token
       - --oidc-issuer-url=https://sts.itlusions.com/realms/itlusions
-      - --oidc-client-id=kubernetes
+      - --oidc-client-id=kubernetes-oidc
+      - --oidc-extra-scope=email
+      - --oidc-extra-scope=profile
       - --oidc-extra-scope=groups
 ```
 
