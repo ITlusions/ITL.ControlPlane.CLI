@@ -30,6 +30,9 @@ dependencies = [
     "colorama>=0.4.4",
     "cryptography>=38.0",
     "python-dateutil>=2.8",
+    # Plugin/PluginSource base classes and the plugin-index models (src/itlc/plugin_manager.py) -
+    # same pattern as spot-cli hard-depending on spotinfo-sdk for its own plugin system.
+    "itl-controlplane-sdk[cli]>=1.0.9",
 ]
 
 [project.optional-dependencies]

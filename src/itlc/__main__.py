@@ -604,11 +604,15 @@ def plugins_available(index):
 @click.option("--source", type=click.Choice(["git", "registry"]), default="git")
 @click.option("--index", default=None, help="Plugin index: git URL or local directory with metadata.json")
 @click.option("--ref", default="main", help="git ref, for --source git")
-@click.option("--registry-url", default=None, help="Package index URL, for --source registry")
+@click.option("--registry-url", default=lambda: os.environ.get(plugin_manager.REGISTRY_ENV), help="Package index URL, for --source registry")
 def plugins_install(name, source, index, ref, registry_url):
     """Install a plugin by name, from the index's git repo or a package registry."""
+    sources = {
+        "git": plugin_manager.GitSource(ref),
+        "registry": plugin_manager.RegistrySource(registry_url),
+    }
     try:
-        code = plugin_manager.install(index or plugin_manager.default_index(), name, source, ref, registry_url)
+        code = plugin_manager.install(index or plugin_manager.default_index(), name, sources[source], source)
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)

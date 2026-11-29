@@ -2,12 +2,15 @@
 List, install and load itlc plugins - from an index (git repo or local checkout) or a package
 registry, discovered at runtime via the `itlc.plugins` (and `itlc.hooks`) entry-point groups.
 
-Same pattern as spot-cli's plugin system (see spotinfo-cli-plugins) - a plugin is an
-independently-versioned Python package with its own pyproject.toml declaring an entry point;
-itlc itself has no built-in knowledge of any specific plugin name.
+Same pattern as spot-cli's plugin system (see spotinfo-cli-plugins / spot_cli.plugin_manager) -
+a plugin is an independently-versioned Python package with its own pyproject.toml declaring an
+entry point; itlc itself has no built-in knowledge of any specific plugin name. GitSource and
+RegistrySource mirror spot-cli's exactly, as concrete itl_controlplane_sdk.plugin.PluginSource
+implementations.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +19,9 @@ from importlib.metadata import PackageNotFoundError, entry_points
 from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import Optional
+
+from itl_controlplane_sdk.models import PluginEntry, PluginIndex
+from itl_controlplane_sdk.plugin import PluginSource
 
 DEFAULT_INDEX = "https://github.com/ITlusions/ITL.ControlPlane.CLI.Plugins.git"
 INDEX_ENV = "ITLC_PLUGIN_INDEX"
@@ -26,11 +32,10 @@ METADATA_FILE = "metadata.json"
 
 
 def default_index() -> str:
-    import os
     return os.environ.get(INDEX_ENV, DEFAULT_INDEX)
 
 
-def _read_index(root: Path) -> dict:
+def _read_index(root: Path) -> PluginIndex:
     path = root / METADATA_FILE
     if not path.is_file():
         raise RuntimeError(f"{METADATA_FILE} not found in {root}")
@@ -40,7 +45,7 @@ def _read_index(root: Path) -> dict:
     return index
 
 
-def _fetch_index(source: str) -> dict:
+def _fetch_index(source: str) -> PluginIndex:
     """Return the parsed metadata.json from a local directory or a git repository URL."""
     local = Path(source)
     if local.is_dir():
@@ -50,11 +55,11 @@ def _fetch_index(source: str) -> dict:
         return _read_index(Path(checkout))
 
 
-def load_index(source: str) -> dict:
+def load_index(source: str) -> PluginIndex:
     return _fetch_index(source)
 
 
-def find_plugin(index: dict, name: str) -> dict:
+def find_plugin(index: PluginIndex, name: str) -> PluginEntry:
     for entry in index["plugins"]:
         if entry.get("name") == name:
             return entry
@@ -84,14 +89,27 @@ def list_loaded() -> list:
     return [(ep.name, ep.value) for ep in entry_points(group=PLUGIN_GROUP)]
 
 
-def _requirement_for_git(index: dict, entry: dict, ref: str) -> list:
-    return [f"{entry['distribution']} @ git+{index['repository']}@{ref}#subdirectory={entry['path']}"]
+class GitSource(PluginSource):
+    """Install a plugin straight from the index's own git repository - no package registry
+    involved. Mirrors spot_cli.plugin_manager.GitSource exactly."""
+
+    def __init__(self, ref: str):
+        self.ref = ref
+
+    def requirement(self, index: PluginIndex, entry: PluginEntry) -> tuple[str, list[str]]:
+        return f"{entry['distribution']} @ git+{index['repository']}@{self.ref}#subdirectory={entry['path']}", []
 
 
-def _requirement_for_registry(entry: dict, registry_url: Optional[str]) -> list:
-    package = entry.get("registry", {}).get("package") or entry["distribution"]
-    extra = ["--index-url", registry_url] if registry_url else []
-    return [package, *extra]
+class RegistrySource(PluginSource):
+    """Install a plugin's published package from a (optionally custom) package registry.
+    Mirrors spot_cli.plugin_manager.RegistrySource exactly."""
+
+    def __init__(self, registry_url: Optional[str]):
+        self.registry_url = registry_url
+
+    def requirement(self, index: PluginIndex, entry: PluginEntry) -> tuple[str, list[str]]:
+        package = entry.get("registry", {}).get("package") or entry["distribution"]
+        return package, (["--index-url", self.registry_url] if self.registry_url else [])
 
 
 def _pip_install(arguments: list) -> int:
@@ -105,18 +123,12 @@ def _pip_install(arguments: list) -> int:
     return subprocess.run(command, check=False).returncode
 
 
-def install(index_source: str, name: str, source: str, ref: str = "main", registry_url: Optional[str] = None) -> int:
-    """source: 'git' or 'registry'."""
+def install(index_source: str, name: str, source: PluginSource, source_name: str) -> int:
     index = load_index(index_source)
     entry = find_plugin(index, name)
-    if source == "git":
-        requirement = _requirement_for_git(index, entry, ref)
-    elif source == "registry":
-        requirement = _requirement_for_registry(entry, registry_url)
-    else:
-        raise ValueError(f"unknown source {source!r}, expected 'git' or 'registry'")
-    print(f"installing {entry['distribution']} from {source}", file=sys.stderr)
-    return _pip_install(requirement)
+    requirement, extra = source.requirement(index, entry)
+    print(f"installing {entry['distribution']} from {source_name}", file=sys.stderr)
+    return _pip_install([requirement, *extra])
 
 
 def load_installed_plugins(cli_group) -> None:
