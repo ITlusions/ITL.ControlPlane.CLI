@@ -10,80 +10,74 @@ Unified management CLI for the ITL Control Plane platform.
 ## Installation
 
 ```bash
-# Core only (auth, clusters, tenants, subscriptions, resource groups, …)
 pip install itlc
-
-# With ARM template support
-pip install "itlc[arm]"
-
-# With Policy Builder support
-pip install "itlc[policy]"
-
-# With database seeding support
-pip install "itlc[seed]"
-
-# Everything
-pip install "itlc[all]"
 ```
+
+Plugins (`arm`, `policy`, `seed`, ...) are no longer `itlc` extras - they're independent
+packages in [ITL.ControlPlane.CLI.Plugins](https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins),
+installed via `itlc plugins install <name>` (see below).
 
 ## Quick Start
 
 ```bash
-# Login interactively (browser)
+# Login interactively (browser) for the ITL Control Plane API
 itlc login
 
 # Login without a local browser (device code)
 itlc login --device
 
+# Login for git push access to git.itlusions.com - no Personal Access Token
+itlc login --scope git
+git config --global credential.https://git.itlusions.com.helper "!itlc git credential"
+
+# Log into everything in one go
+itlc login --scope all
+
 # Who am I?
 itlc whoami
+itlc whoami --scope git
 
 # Inspect a JWT
 itlc inspect
 
-# List tenants
+# List tenants / subscriptions / resource groups
 itlc tenant list
-
-# List subscriptions
 itlc subscription list
-
-# List resource groups
 itlc resourcegroup list
 
-# ARM deploy
+# Plugins
+itlc plugins available
+itlc plugins install arm
 itlc arm deploy create -n my-deployment -f template.json
-
-# Convert ARM → Pulumi DSL
 itlc arm convert template.json -o __main__.py
-
-# Policy generation
-itlc policy generate --template talos-security
-
-# Seed database
-itlc seed all
 ```
 
 ## Command Reference
 
-| Group            | Commands                                       | Requires         |
-|------------------|------------------------------------------------|------------------|
-| `login`          | interactive browser login                      | core             |
-| `get-token`      | service account token                          | core             |
-| `whoami`         | show current auth                              | core             |
-| `inspect`        | decode/inspect JWT                             | core             |
-| `introspect`     | Keycloak token introspection                   | core             |
-| `realm`          | list / switch Keycloak realms                  | core             |
-| `cluster`        | add / list / remove / validate clusters        | core             |
-| `configure`      | configure OIDC + kubeconfig                    | core             |
-| `tenant`         | create / list / get / update / delete          | core             |
-| `subscription`   | create / list / get / update / delete          | core             |
-| `resourcegroup`  | create / list / get / update / delete          | core             |
-| `location`       | list locations                                 | core             |
-| `managementgroup`| create / list / get / update / delete          | core             |
-| `arm deploy`     | create / delete ARM deployments                | `itlc[arm]`      |
-| `arm convert`    | convert ARM template to Pulumi DSL             | `itlc[arm]`      |
-| `policy`         | generate / deploy / validate / compliance      | `itlc[policy]`   |
-| `seed`           | all / tenants / locations / subscriptions / …  | `itlc[seed]`     |
+| Group              | Commands                                       | Requires |
+|--------------------|-------------------------------------------------|----------|
+| `login`            | browser/device login; `--scope controlplane\|git\|all` | core |
+| `whoami` / `logout`| current auth status / clear it; same `--scope`  | core |
+| `git credential`   | git credential-helper protocol (used by git itself, not run by hand) | core |
+| `get-token`        | service account token                          | core |
+| `inspect`          | decode/inspect JWT                             | core |
+| `introspect`       | Keycloak token introspection                   | core |
+| `realm`            | list / switch Keycloak realms                  | core |
+| `cluster`          | add / list / remove / validate clusters        | core |
+| `configure`        | configure OIDC + kubeconfig                    | core |
+| `tenant`           | create / list / get / update / delete          | core |
+| `subscription`     | create / list / get / update / delete          | core |
+| `resourcegroup`    | create / list / get / update / delete          | core |
+| `location`         | list locations                                 | core |
+| `managementgroup`  | create / list / get / update / delete          | core |
+| `plugins`          | `available` / `install <name>` / `list`        | core |
+| `arm deploy`       | create / delete ARM deployments                | plugin: `itlc plugins install arm` |
+| `arm convert`      | convert ARM template to Pulumi DSL             | plugin: `itlc plugins install arm` |
+| `policy`           | generate / deploy / validate / compliance      | plugin: `itlc plugins install policy` |
+| `seed`             | all / tenants / locations / subscriptions / …  | plugin: `itlc plugins install seed` |
+
+See [ITL.ControlPlane.CLI.Plugins](https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins)
+for the full plugin ecosystem (how to install one, write one, or add a new one to the index).
 
 ## Environment Variables
 
@@ -99,19 +93,30 @@ itlc seed all
 
 ## Architecture
 
-This repo is the **single home** for the `itlc` entry point. Plugin command groups
-are thin wrappers that forward to the upstream packages:
+This repo is the **single home** for the `itlc` entry point and everything core (auth,
+clusters, tenants, resources, git-login). It has no built-in knowledge of any specific plugin
+name - `src/itlc/plugin_manager.py` discovers whatever's installed via the `itlc.plugins`
+(and `itlc.hooks`) entry-point groups at startup, the same architecture
+[spot-cli](https://github.com/ITlusions/spotinfo-cli) uses for
+[spotinfo-cli-plugins](https://github.com/ITlusions/spotinfo-cli-plugins):
 
 ```
-itlc                              (this repo)
-├── auth / cluster / resources    ← itlc-auth  (ITLAuth)
-├── arm                           ← itl-controlplane-sdk  [optional]
-├── policy                        ← itl-policy-builder    [optional]
-└── seed                          ← itl-controlplane-sdk  [optional]
+itlc                                        (this repo - core only)
+└── plugin_manager.py                       discovers "itlc.plugins" entry points
+
+ITL.ControlPlane.CLI.Plugins                (separate repo)
+├── arm      → itlc-arm      → itl-controlplane-sdk
+├── policy   → itlc-policy   → itl-policy-builder
+└── seed     → itlc-seed     → itl-controlplane-sdk
 ```
 
-If a plugin package is not installed, `itlc` degrades gracefully and shows an
-install hint when that command group is invoked.
+`Plugin`/`PluginSource`, the shared base classes a plugin package builds on, live in
+`itl_controlplane_sdk.plugin` - itlc hard-depends on `itl-controlplane-sdk[cli]` for these
+(same as spot-cli hard-depending on spotinfo-sdk for its own `Plugin`/`PluginSource`).
+
+A plugin whose own dependency isn't installed fails to load with a warning, not a crash -
+`itlc plugins list` shows what actually loaded; `itlc plugins available` shows install status
+independent of that.
 
 ## Docker
 
@@ -145,6 +150,7 @@ black src/
 | Repo                                      | Description                        |
 |-------------------------------------------|------------------------------------|
 | [ITLAuth](../ITLAuth)                     | Keycloak/OIDC core + itlc-auth pkg |
-| [ITL.ControlPanel.SDK](../ITL.ControlPanel.SDK) | SDK, ARM tooling, seed CLI   |
+| [ITL.ControlPlane.CLI.Plugins](https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins) | arm/policy/seed and future itlc plugins |
+| [ITL.ControlPanel.SDK](../ITL.ControlPanel.SDK) | SDK, ARM tooling, seed CLI, `Plugin`/`PluginSource` base classes |
 | [ITL.ControlPanel.PolicyBuilder](../ITL.ControlPanel.PolicyBuilder) | Policy builder |
 | [ITL.ControlPlane.Api](../ITL.ControlPlane.Api) | API Gateway                  |
