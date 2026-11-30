@@ -98,7 +98,11 @@ users:
         self.arch = platform.machine().lower()
         self.home_dir = Path.home()
         self.kubectl_dir = self.home_dir / ".kubectl"
-        self.plugins_dir = self.kubectl_dir / "plugins" if self.system == "windows" else self.home_dir / ".local" / "bin"
+        self.plugins_dir = (
+            self.kubectl_dir / "plugins"
+            if self.system == "windows"
+            else self.home_dir / ".local" / "bin"
+        )
         self.kubectl_exe = None  # Will store full path if manually installed
         self.kubeconfig_path = self.home_dir / ".kube" / "config"
         
@@ -120,7 +124,10 @@ users:
         print("🔧 ITlusions Kubernetes OIDC Setup Tool")
         print("=" * 50)
         print(f"{Colors.END}")
-        print(f"{Colors.CYAN}Configuring kubectl OIDC authentication for ITlusions cluster{Colors.END}")
+        print(
+            f"{Colors.CYAN}Configuring kubectl OIDC authentication for ITlusions "
+            f"cluster{Colors.END}"
+        )
         print()
 
     def run_command(self, command, check=True, capture_output=True):
@@ -186,7 +193,9 @@ users:
         """Install kubectl on Windows."""
         try:
             # Try winget first
-            result = self.run_command("winget install -e --id Kubernetes.kubectl --silent", check=False)
+            result = self.run_command(
+                "winget install -e --id Kubernetes.kubectl --silent", check=False
+            )
             if result and result.returncode == 0:
                 print(f"{Colors.GREEN}✅ kubectl installed via winget{Colors.END}")
                 
@@ -201,7 +210,10 @@ users:
                 if self.check_kubectl():
                     return True
                 else:
-                    print(f"{Colors.YELLOW}⚠️ winget completed but kubectl not yet in PATH, falling back to manual install{Colors.END}")
+                    print(
+                        f"{Colors.YELLOW}⚠️ winget completed but kubectl not yet in PATH, "
+                        f"falling back to manual install{Colors.END}"
+                    )
             
             # Fallback to manual download
             print(f"{Colors.YELLOW}⬇️ Downloading kubectl manually...{Colors.END}")
@@ -220,13 +232,21 @@ users:
             current_path = os.environ.get("PATH", "")
             if kubectl_dir_str not in current_path:
                 os.environ["PATH"] = f"{kubectl_dir_str};{current_path}"
-                print(f"{Colors.GREEN}✅ Added {kubectl_dir_str} to PATH for this session{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ Added {kubectl_dir_str} to PATH for this session{Colors.END}"
+                )
             
             # Add to user PATH permanently
             if self._add_to_user_path_permanently(kubectl_dir_str):
-                print(f"{Colors.GREEN}✅ kubectl will be available in all future terminals{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ kubectl will be available in all future "
+                    f"terminals{Colors.END}"
+                )
             else:
-                print(f"{Colors.YELLOW}💡 To use kubectl in new terminals, restart them or log off/on{Colors.END}")
+                print(
+                    f"{Colors.YELLOW}💡 To use kubectl in new terminals, restart them or "
+                    f"log off/on{Colors.END}"
+                )
             
             # Store kubectl path for use in subsequent commands
             self.kubectl_exe = str(kubectl_path)
@@ -248,7 +268,10 @@ users:
                 user_path, _ = winreg.QueryValueEx(key, 'Path')
             
             # Read system PATH
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 0, winreg.KEY_READ) as key:
+            env_key_path = r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, env_key_path, 0, winreg.KEY_READ
+            ) as key:
                 system_path, _ = winreg.QueryValueEx(key, 'Path')
             
             # Update current session PATH
@@ -280,7 +303,9 @@ users:
             new_path = f"{current_path};{directory}" if current_path else directory
             
             # Write back to registry
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_WRITE) as key:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_WRITE
+            ) as key:
                 winreg.SetValueEx(key, 'Path', 0, winreg.REG_EXPAND_SZ, new_path)
             
             # Broadcast environment change
@@ -402,7 +427,9 @@ users:
             
             if self.system == "windows":
                 url = f"https://github.com/int128/kubelogin/releases/download/{version}/kubelogin_windows_amd64.zip"
-                installed = self._download_and_extract_zip(url, "kubelogin.exe", "kubectl-oidc_login.exe")
+                installed = self._download_and_extract_zip(
+                    url, "kubelogin.exe", "kubectl-oidc_login.exe"
+                )
                 if installed:
                     self._add_plugins_dir_to_path()
                 return installed
@@ -412,7 +439,12 @@ users:
                 url = f"https://github.com/int128/kubelogin/releases/download/{version}/kubelogin_darwin_{arch}.zip"
                 return self._download_and_extract_zip(url, "kubelogin", "kubectl-oidc_login")
             elif self.system == "linux":
-                arch = "arm64" if self.arch in ["arm64", "aarch64"] else "arm" if self.arch.startswith("arm") else "amd64"
+                if self.arch in ["arm64", "aarch64"]:
+                    arch = "arm64"
+                elif self.arch.startswith("arm"):
+                    arch = "arm"
+                else:
+                    arch = "amd64"
                 url = f"https://github.com/int128/kubelogin/releases/download/{version}/kubelogin_linux_{arch}.zip"
                 return self._download_and_extract_zip(url, "kubelogin", "kubectl-oidc_login")
             
@@ -478,9 +510,15 @@ users:
             result = self.run_command("kubectl config current-context", check=False)
             if result and result.returncode == 0:
                 cluster_context = result.stdout.strip()
-                print(f"{Colors.BLUE}📍 Using current cluster context: {cluster_context}{Colors.END}")
+                print(
+                    f"{Colors.BLUE}📍 Using current cluster context: "
+                    f"{cluster_context}{Colors.END}"
+                )
             else:
-                print(f"{Colors.RED}❌ No kubectl context found. Please configure kubectl first.{Colors.END}")
+                print(
+                    f"{Colors.RED}❌ No kubectl context found. "
+                    f"Please configure kubectl first.{Colors.END}"
+                )
                 return False
         
         # Configure OIDC user
@@ -492,7 +530,10 @@ users:
             "--exec-arg=get-token",
             f"--exec-arg=--oidc-issuer-url={self.oidc_config['issuer_url']}",
             f"--exec-arg=--oidc-client-id={self.oidc_config['client_id']}",
-            *[f"--exec-arg=--oidc-extra-scope={scope}" for scope in self.oidc_config['extra_scopes'].split(',')]
+            *[
+                f"--exec-arg=--oidc-extra-scope={scope}"
+                for scope in self.oidc_config['extra_scopes'].split(',')
+            ]
         ]
         
         result = self.run_command(oidc_args, capture_output=False)
@@ -569,7 +610,9 @@ users:
             if self.kubeconfig_path.exists():
                 backup_path = self.kubeconfig_path.with_suffix('.config.backup')
                 shutil.copy2(self.kubeconfig_path, backup_path)
-                print(f"{Colors.GREEN}✅ Backed up existing kubeconfig to {backup_path}{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ Backed up existing kubeconfig to {backup_path}{Colors.END}"
+                )
                 
                 # Merge configurations using kubectl
                 with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as tmp:
@@ -589,14 +632,20 @@ users:
                 if result.returncode == 0:
                     self.kubeconfig_path.write_text(result.stdout)
                     os.unlink(tmp_path)
-                    print(f"{Colors.GREEN}✅ Merged cluster config with existing kubeconfig{Colors.END}")
+                    print(
+                        f"{Colors.GREEN}✅ Merged cluster config with existing "
+                        f"kubeconfig{Colors.END}"
+                    )
                 else:
                     os.unlink(tmp_path)
                     raise Exception(f"Failed to merge configs: {result.stderr}")
             else:
                 # No existing config, just write it
                 self.kubeconfig_path.write_text(cluster_config)
-                print(f"{Colors.GREEN}✅ Cluster configuration saved to {self.kubeconfig_path}{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ Cluster configuration saved to "
+                    f"{self.kubeconfig_path}{Colors.END}"
+                )
             
             # Get cluster name from config
             result = self.run_command("kubectl config get-contexts -o name", check=False)
@@ -622,7 +671,10 @@ users:
                 print(f"{Colors.CYAN}📦 Using embedded default configuration...{Colors.END}")
                 cluster_config = self.DEFAULT_CLUSTER_CONFIG
             else:
-                print(f"{Colors.YELLOW}💡 Please check the URL or contact your cluster administrator{Colors.END}")
+                print(
+                    f"{Colors.YELLOW}💡 Please check the URL or contact your "
+                    f"cluster administrator{Colors.END}"
+                )
                 return False
         
         # Apply cluster config (either downloaded or fallback)
@@ -637,7 +689,9 @@ users:
             if self.kubeconfig_path.exists():
                 backup_path = self.kubeconfig_path.with_suffix('.config.backup')
                 shutil.copy2(self.kubeconfig_path, backup_path)
-                print(f"{Colors.GREEN}✅ Backed up existing kubeconfig to {backup_path}{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ Backed up existing kubeconfig to {backup_path}{Colors.END}"
+                )
                 
                 # Merge configurations using kubectl
                 with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as tmp:
@@ -657,14 +711,20 @@ users:
                 if result.returncode == 0:
                     self.kubeconfig_path.write_text(result.stdout)
                     os.unlink(tmp_path)
-                    print(f"{Colors.GREEN}✅ Merged cluster config with existing kubeconfig{Colors.END}")
+                    print(
+                        f"{Colors.GREEN}✅ Merged cluster config with existing "
+                        f"kubeconfig{Colors.END}"
+                    )
                 else:
                     os.unlink(tmp_path)
                     raise Exception(f"Failed to merge configs: {result.stderr}")
             else:
                 # No existing config, just write it
                 self.kubeconfig_path.write_text(cluster_config)
-                print(f"{Colors.GREEN}✅ Cluster configuration saved to {self.kubeconfig_path}{Colors.END}")
+                print(
+                    f"{Colors.GREEN}✅ Cluster configuration saved to "
+                    f"{self.kubeconfig_path}{Colors.END}"
+                )
             
             # Get cluster name from config
             result = self.run_command("kubectl config get-contexts -o name", check=False)
@@ -680,12 +740,18 @@ users:
             print(f"{Colors.RED}❌ Failed to apply cluster config: {e}{Colors.END}")
             return False
 
-    def run_setup(self, cluster_context=None, test_auth=True, download_config=False, config_url=None, python_only=False):
+    def run_setup(
+        self, cluster_context=None, test_auth=True, download_config=False,
+        config_url=None, python_only=False
+    ):
         """Run the complete setup process."""
         self.print_header()
         
         if python_only:
-            print(f"{Colors.CYAN}🐍 Python-only mode: Skipping kubelogin binary installation{Colors.END}")
+            print(
+                f"{Colors.CYAN}🐍 Python-only mode: Skipping kubelogin binary "
+                f"installation{Colors.END}"
+            )
         
         # Check and install kubectl
         if not self.check_kubectl():
@@ -700,14 +766,20 @@ users:
                 if self.kubectl_exe:
                     print(f"{Colors.YELLOW}💡 Using kubectl from: {self.kubectl_exe}{Colors.END}")
                 else:
-                    print(f"{Colors.RED}❌ kubectl installed but not accessible. Please restart your terminal.{Colors.END}")
+                    print(
+                        f"{Colors.RED}❌ kubectl installed but not accessible. "
+                        f"Please restart your terminal.{Colors.END}"
+                    )
                     return False
         
         # Check and install kubelogin (skip if python_only)
         if not python_only:
             if not self.check_kubelogin():
                 if not self.install_kubelogin():
-                    print(f"{Colors.YELLOW}⚠️ kubelogin plugin installation failed, but you can continue{Colors.END}")
+                    print(
+                        f"{Colors.YELLOW}⚠️ kubelogin plugin installation failed, "
+                        f"but you can continue{Colors.END}"
+                    )
                     print(f"{Colors.YELLOW}   Manual installation: https://github.com/int128/kubelogin{Colors.END}")
         else:
             print(f"{Colors.CYAN}⏭️  Skipping kubelogin binary check{Colors.END}")
