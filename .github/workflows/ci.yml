@@ -57,12 +57,12 @@ on:
 # here - this is the closest available substitute: branch, plus the real version when a
 # manual dispatch explicitly set version-override.
 #
-# Deliberately NOT including the raw commit message here - confirmed live
-# (run 46535152370) that GitHub Actions expressions have no string-splitting/truncation
-# function, so a multi-line commit message (the norm in this repo) is embedded in full,
-# producing a multi-paragraph run title. Reverted rather than ship a visibly broken title.
+# Commit message included as-is below - GitHub Actions expressions have no string-splitting/
+# truncation function at all (confirmed live, run 46535152370), so a multi-line message
+# renders as a multi-line title. That's a cosmetic tradeoff of verbose commit messages, not a
+# workaround-able bug - accepted deliberately rather than omitting the message entirely.
 run-name: >-
-  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }}
+  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.head_commit.message || github.event.pull_request.title || 'manual dispatch' }}
 
 permissions:
   contents: read
@@ -167,6 +167,15 @@ jobs:
             # the branch slug is just for readability in the artifact list.
             echo "artifact-name=itlc-wheel-${BASE_RELEASE}.dev${{ github.run_number }}-${SHORT_SLUG}-${SHA7}" >> "$GITHUB_OUTPUT"
           fi
+
+          # Can't put this in the run title (see run-name's own comment above for why) - this
+          # is the actual "at a glance" compromise: one click into the run, right at the top,
+          # instead of having to find the right step/job name.
+          {
+            echo "## Version: $RELEASE"
+            echo
+            echo "Commit: ${{ github.sha }}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: CI
