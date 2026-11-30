@@ -17,9 +17,17 @@ carries the same claims on every request, so it cannot serve two different Forge
 or scopes depending on what the caller asked for. Grouping actions under a resource here is
 about discoverability (`git.push` reads better than an undocumented flat `git`), not about
 needing fewer Keycloak clients - adding `git.pull` later would still mean a second client.
+
+The resource -> Keycloak client_id mapping itself lives in `itl_controlplane_sdk.auth`
+(`RESOURCE_CLIENTS`) - pure data, no CLI dependencies - so anything other than `itlc` can look
+up "which Keycloak client serves packages-read access" without pulling in this CLI's own
+click/device-flow/token-cache stack. This module layers itlc's own CLI-specific fields
+(context_file, description) on top of that shared data.
 """
 from pathlib import Path
 from typing import Dict, NamedTuple, Optional, Tuple
+
+from itl_controlplane_sdk.auth import RESOURCE_CLIENTS
 
 CONTEXT_DIR = Path.home() / ".itl"
 
@@ -36,38 +44,44 @@ class LoginResource(NamedTuple):
     actions: Dict[str, LoginScope]
 
 
+# CLI-specific fields (context_file, description) for each resource.action - keyed the same
+# way as itl_controlplane_sdk.auth.RESOURCE_CLIENTS, so RESOURCES below is built by composing
+# the SDK's client_id data with this CLI-only data, not by redefining the client_id mapping here.
+_CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
+    "controlplane": {
+        "admin": {
+            "context_file": None,
+            "description": "ITL Control Plane API",
+        },
+    },
+    "git": {
+        "push": {
+            "context_file": CONTEXT_DIR / "git-context.json",
+            "description": "git push access to git.itlusions.com (no Personal Access Token)",
+        },
+    },
+    "packages": {
+        "read": {
+            "context_file": CONTEXT_DIR / "packages-context.json",
+            "description": "pip install access to git.itlusions.com's package registry (no Personal Access Token) - "
+            "install the 'packages-auth' itlc plugin so pip picks this up automatically",
+        },
+    },
+}
+
 RESOURCES: Dict[str, LoginResource] = {
-    "controlplane": LoginResource(
-        default_action="admin",
+    resource_name: LoginResource(
+        default_action=resource["default_action"],
         actions={
-            "admin": LoginScope(
-                client_id="itl-cli",
-                context_file=None,
-                description="ITL Control Plane API",
-            ),
+            action_name: LoginScope(
+                client_id=action["client_id"],
+                context_file=_CLI_FIELDS[resource_name][action_name]["context_file"],
+                description=_CLI_FIELDS[resource_name][action_name]["description"],
+            )
+            for action_name, action in resource["actions"].items()
         },
-    ),
-    "git": LoginResource(
-        default_action="push",
-        actions={
-            "push": LoginScope(
-                client_id="forgejo",
-                context_file=CONTEXT_DIR / "git-context.json",
-                description="git push access to git.itlusions.com (no Personal Access Token)",
-            ),
-        },
-    ),
-    "packages": LoginResource(
-        default_action="read",
-        actions={
-            "read": LoginScope(
-                client_id="forgejo-packages-read",
-                context_file=CONTEXT_DIR / "packages-context.json",
-                description="pip install access to git.itlusions.com's package registry (no Personal Access Token) - "
-                "install the 'packages-auth' itlc plugin so pip picks this up automatically",
-            ),
-        },
-    ),
+    )
+    for resource_name, resource in RESOURCE_CLIENTS.items()
 }
 
 DEFAULT_SCOPE = "controlplane"
