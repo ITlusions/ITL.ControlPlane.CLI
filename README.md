@@ -154,3 +154,4 @@ black src/
 | [ITL.ControlPanel.SDK](../ITL.ControlPanel.SDK) | SDK, ARM tooling, seed CLI, `Plugin`/`PluginSource` base classes |
 | [ITL.ControlPanel.PolicyBuilder](../ITL.ControlPanel.PolicyBuilder) | Policy builder |
 | [ITL.ControlPlane.Api](../ITL.ControlPlane.Api) | API Gateway                  |
+# trivial change to verify feature/develop auto-publish
