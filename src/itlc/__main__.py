@@ -154,12 +154,17 @@ def get_token(client_id, client_secret, resource_name, output, realm, keycloak_u
         kc_realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
         access_token = get_cached_access_token(kc_url, kc_realm, scope)
         if not access_token:
-            print_error(f"Not logged in to '{resolved_name}'. Run 'itlc login --scope {resolved_name}' first.")
+            print_error(
+                f"Not logged in to '{resolved_name}'. "
+                f"Run 'itlc login --scope {resolved_name}' first."
+            )
             sys.exit(1)
         if output == "token":
             click.echo(access_token)
         elif output == "json":
-            click.echo(json.dumps({"access_token": access_token, "resource": resolved_name}, indent=2))
+            click.echo(
+                json.dumps({"access_token": access_token, "resource": resolved_name}, indent=2)
+            )
         elif output == "table":
             print_success(f"Token for '{resolved_name}' (from existing session)")
             click.echo(f"Token: {access_token[:30]}...{access_token[-20:]}")
@@ -292,10 +297,13 @@ def clear_cache(all_cache):
 def config():
     """Show current configuration."""
     click.echo(f"\n{Colors.BOLD}ITL CLI Configuration:{Colors.END}\n")
-    click.echo(f"Keycloak URL:   {os.getenv('KEYCLOAK_URL', 'https://sts.itlusions.com (default)')}")
+    keycloak_url_display = os.getenv('KEYCLOAK_URL', 'https://sts.itlusions.com (default)')
+    click.echo(f"Keycloak URL:   {keycloak_url_display}")
     click.echo(f"Keycloak Realm: {os.getenv('KEYCLOAK_REALM', 'itlusions (default)')}")
-    click.echo(f"Client ID:      {os.getenv('KEYCLOAK_CLIENT_ID') or os.getenv('ITL_CLIENT_ID', 'Not set')}")
-    click.echo(f"Client Secret:  {'***' if (os.getenv('KEYCLOAK_CLIENT_SECRET') or os.getenv('ITL_CLIENT_SECRET')) else 'Not set'}")
+    client_id_display = os.getenv('KEYCLOAK_CLIENT_ID') or os.getenv('ITL_CLIENT_ID', 'Not set')
+    click.echo(f"Client ID:      {client_id_display}")
+    has_client_secret = os.getenv('KEYCLOAK_CLIENT_SECRET') or os.getenv('ITL_CLIENT_SECRET')
+    click.echo(f"Client Secret:  {'***' if has_client_secret else 'Not set'}")
     cache_dir = token_cache.cache_dir
     click.echo(f"\nCache Directory: {cache_dir}")
     if cache_dir.exists():
@@ -351,7 +359,7 @@ def login(realm, keycloak_url, device, scope_name):
     Scopes (--scope):
         controlplane   ITL Control Plane API (default)
         git            git push access to git.itlusions.com - no Personal Access Token
-        packages       pip install from git.itlusions.com's package registry - no Personal Access Token
+        packages       pip install from git.itlusions.com's package registry (no PAT)
         all            log into every scope, one after another
 
     Each bare name above is shorthand for that resource's default action ("git" means
@@ -380,7 +388,8 @@ def login(realm, keycloak_url, device, scope_name):
         if any(resource == "git" for _, resource, _ in scopes):
             from .git_credential import FORGEJO_HOST
             print_info(
-                f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper "!itlc git credential"'
+                f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper '
+                f'"!itlc git credential"'
             )
         if any(resource == "packages" for _, resource, _ in scopes):
             PACKAGE_HOST = "git.itlusions.com"
@@ -391,8 +400,9 @@ def login(realm, keycloak_url, device, scope_name):
                 has_plugin = False
             if has_plugin:
                 print_info(
-                    f"'packages-auth' plugin is installed - pip install from {PACKAGE_HOST} just works now, "
-                    "no --index-url needed (keyring supplies a fresh short-lived token per install)"
+                    f"'packages-auth' plugin is installed - pip install from {PACKAGE_HOST} "
+                    "just works now, no --index-url needed (keyring supplies a fresh "
+                    "short-lived token per install)"
                 )
             else:
                 packages_token_response = token_responses.get("packages")
@@ -401,10 +411,16 @@ def login(realm, keycloak_url, device, scope_name):
                     "itlc plugins install packages-auth, then run this login again"
                 )
                 if packages_token_response:
+                    access_token = packages_token_response['access_token']
+                    expires_in = packages_token_response.get('expires_in', '?')
+                    index_url = (
+                        f"https://itlc:{access_token}@{PACKAGE_HOST}"
+                        "/api/packages/<org>/pypi/simple/"
+                    )
                     print_info(
-                        f"Without it, right now: pip install <pkg> --index-url "
-                        f"https://itlc:{packages_token_response['access_token']}@{PACKAGE_HOST}/api/packages/<org>/pypi/simple/ "
-                        f"(expires in {packages_token_response.get('expires_in', '?')}s - re-run 'itlc login --scope packages' after that)"
+                        f"Without it, right now: pip install <pkg> --index-url {index_url} "
+                        f"(expires in {expires_in}s - re-run 'itlc login --scope packages' "
+                        f"after that)"
                     )
         print_info("Use 'itlc whoami' to see user info")
     except Exception as exc:
@@ -413,17 +429,23 @@ def login(realm, keycloak_url, device, scope_name):
 
 
 @cli.command()
-@click.option("--scope", "scope_name", default=None, help="Which login to inspect (default: controlplane).")
+@click.option(
+    "--scope", "scope_name", default=None, help="Which login to inspect (default: controlplane)."
+)
 def whoami(scope_name):
     """Show current user information."""
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
         _, _, scope = _resolve_scopes(scope_name)[0]
-        auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+        auth = InteractiveAuth(
+            keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file
+        )
         context = auth.get_context()
         if not context:
-            print_info(f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first.")
+            print_info(
+                f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first."
+            )
             sys.exit(1)
         id_token = context.get("id_token")
         if id_token:
@@ -462,14 +484,19 @@ def list_resources_cmd(output):
 
 
 @cli.command()
-@click.option("--scope", "scope_name", default=None, help="Which login to clear: a name, or 'all' (default: controlplane).")
+@click.option(
+    "--scope", "scope_name", default=None,
+    help="Which login to clear: a name, or 'all' (default: controlplane)."
+)
 def logout(scope_name):
     """Logout and clear authentication context."""
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
         for name, _, scope in _resolve_scopes(scope_name):
-            auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+            auth = InteractiveAuth(
+                keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file
+            )
             auth.clear_context()
             print_success(f"Logged out: {scope.description}")
     except Exception as exc:
@@ -672,11 +699,14 @@ def plugins_list():
 
 
 @plugins.command("available")
-@click.option("--index", default=None, help="Plugin index: git URL or local directory with metadata.json")
+@click.option(
+    "--index", default=None, help="Plugin index: git URL or local directory with metadata.json"
+)
 def plugins_available(index):
     """List plugins in the index, with install status."""
     try:
-        for name, version, installed, description in plugin_manager.list_available(index or plugin_manager.default_index()):
+        plugin_index = index or plugin_manager.default_index()
+        for name, version, installed, description in plugin_manager.list_available(plugin_index):
             status = f"{Colors.GREEN}installed{Colors.END}" if installed else "not installed"
             click.echo(f"{name} {version} ({status}): {description}")
     except Exception as exc:
@@ -687,9 +717,14 @@ def plugins_available(index):
 @plugins.command("install")
 @click.argument("name")
 @click.option("--source", type=click.Choice(["git", "registry"]), default="git")
-@click.option("--index", default=None, help="Plugin index: git URL or local directory with metadata.json")
+@click.option(
+    "--index", default=None, help="Plugin index: git URL or local directory with metadata.json"
+)
 @click.option("--ref", default="main", help="git ref, for --source git")
-@click.option("--registry-url", default=lambda: os.environ.get(plugin_manager.REGISTRY_ENV), help="Package index URL, for --source registry")
+@click.option(
+    "--registry-url", default=lambda: os.environ.get(plugin_manager.REGISTRY_ENV),
+    help="Package index URL, for --source registry"
+)
 def plugins_install(name, source, index, ref, registry_url):
     """Install a plugin by name, from the index's git repo or a package registry."""
     sources = {
@@ -697,13 +732,17 @@ def plugins_install(name, source, index, ref, registry_url):
         "registry": plugin_manager.RegistrySource(registry_url),
     }
     try:
-        code = plugin_manager.install(index or plugin_manager.default_index(), name, sources[source], source)
+        code = plugin_manager.install(
+            index or plugin_manager.default_index(), name, sources[source], source
+        )
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)
     if code != 0:
         sys.exit(code)
-    print_success(f"Installed '{name}' - run 'itlc plugins list' to confirm, 'itlc {name} --help' to use it")
+    print_success(
+        f"Installed '{name}' - run 'itlc plugins list' to confirm, 'itlc {name} --help' to use it"
+    )
 
 
 # ── Load installed plugins into the CLI ──────────────────────────────────────

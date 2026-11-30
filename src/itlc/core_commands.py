@@ -98,7 +98,9 @@ def tenant_list(api_url, token, output):
     
     if result:
         # Support both 'value' (ARM) and 'resources' (SDK) keys
-        tenants = result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        tenants = (
+            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        )
         if output == 'json':
             print_json(result)
         else:
@@ -177,7 +179,9 @@ def subscription():
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
 @click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
-def subscription_create(name, display_name, tenant_id, management_group_id, state, location, tag, api_url, token, output):
+def subscription_create(
+    name, display_name, tenant_id, management_group_id, state, location, tag, api_url, token, output
+):
     """Create a new subscription"""
     client = get_client(api_url, token)
     
@@ -220,7 +224,9 @@ def subscription_list(tenant_id, api_url, token, output):
     
     if result:
         # Support both 'value' (ARM) and 'resources' (SDK) keys
-        subscriptions = result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        subscriptions = (
+            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        )
         if output == 'json':
             print_json(result)
         else:
@@ -228,7 +234,8 @@ def subscription_list(tenant_id, api_url, token, output):
             for sub in subscriptions:
                 props = sub.get('properties', {})
                 click.echo(f"  • {sub.get('name')} ({sub.get('id')})")
-                click.echo(f"    Display Name: {props.get('display_name', props.get('displayName', 'N/A'))}")
+                display_name = props.get('display_name', props.get('displayName', 'N/A'))
+                click.echo(f"    Display Name: {display_name}")
                 click.echo(f"    State: {props.get('state', 'N/A')}")
     else:
         print_error("Failed to list subscriptions")
@@ -266,7 +273,9 @@ def subscription_get(subscription_id, api_url, token, output):
 def subscription_delete(subscription_id, api_url, token, yes):
     """Delete a subscription"""
     if not yes:
-        click.confirm(f"Are you sure you want to delete subscription '{subscription_id}'?", abort=True)
+        click.confirm(
+            f"Are you sure you want to delete subscription '{subscription_id}'?", abort=True
+        )
     
     client = get_client(api_url, token)
     result = client.delete_subscription(subscription_id)
@@ -296,7 +305,9 @@ def resourcegroup():
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
 @click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
-def resourcegroup_create(name, subscription_id, location, managed_by, tenant_id, tag, api_url, token, output):
+def resourcegroup_create(
+    name, subscription_id, location, managed_by, tenant_id, tag, api_url, token, output
+):
     """Create a new resource group"""
     client = get_client(api_url, token)
     
@@ -320,7 +331,8 @@ def resourcegroup_create(name, subscription_id, location, managed_by, tenant_id,
         else:
             click.echo(f"  ID: {result.get('id')}")
             click.echo(f"  Location: {result.get('location')}")
-            click.echo(f"  Provisioning State: {result.get('properties', {}).get('provisioningState', 'N/A')}")
+            provisioning_state = result.get('properties', {}).get('provisioningState', 'N/A')
+            click.echo(f"  Provisioning State: {provisioning_state}")
     else:
         print_error("Failed to create resource group")
         raise click.Abort()
@@ -338,7 +350,9 @@ def resourcegroup_list(subscription_id, api_url, token, output):
     
     if result:
         # Support both 'value' (ARM) and 'resources' (SDK) keys
-        groups = result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        groups = (
+            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        )
         if output == 'json':
             print_json(result)
         else:
@@ -461,13 +475,18 @@ def location_get(location_name, api_url, token, output):
 @click.argument('name')
 @click.option('--display-name', help='Friendly display name')
 @click.option('--region', help='Region name (e.g., Netherlands)')
-@click.option('--location-type', default='Region', type=click.Choice(['Region', 'EdgeZone', 'DataCenter']), help='Location type')
+@click.option(
+    '--location-type', default='Region',
+    type=click.Choice(['Region', 'EdgeZone', 'DataCenter']), help='Location type'
+)
 @click.option('--latitude', help='Geographic latitude')
 @click.option('--longitude', help='Geographic longitude')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
 @click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
-def location_create(name, display_name, region, location_type, latitude, longitude, api_url, token, output):
+def location_create(
+    name, display_name, region, location_type, latitude, longitude, api_url, token, output
+):
     """Create a new location"""
     client = get_client(api_url, token)
     
@@ -572,7 +591,9 @@ def managementgroup_list(api_url, token, output):
     
     if result:
         # Support both 'value' (ARM) and 'resources' (SDK) keys
-        groups = result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        groups = (
+            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+        )
         if output == 'json':
             print_json(result)
         else:
