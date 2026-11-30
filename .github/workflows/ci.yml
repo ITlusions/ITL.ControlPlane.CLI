@@ -1,0 +1,39 @@
+name: CLI CI
+
+# ---------------------------------------------------------------------------
+# Caller for the reusable CI workflow from ITlusions/ITL.Github - same pattern
+# ITL.ControlPlane.CLI.Plugins uses (_managed-plugin-ci.yml), but _managed-ci-python.yml is the
+# single-package equivalent: this repo is one package, not a multi-plugin repo.
+# ---------------------------------------------------------------------------
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/**"
+  pull_request:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    uses: ITlusions/ITL.Github/.github/workflows/_managed-ci-python.yml@main
+    with:
+      python-version: "3.12"
+      artifact-name: "itlc-wheel"
+      ruff-src: "src/"
+      test-path: "tests/"
+      requirements-file: "pyproject.toml"
+      extra-install: "pip install -e ."
+    permissions:
+      contents: read
