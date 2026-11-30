@@ -61,8 +61,14 @@ on:
 # truncation function at all (confirmed live, run 46535152370), so a multi-line message
 # renders as a multi-line title. That's a cosmetic tradeoff of verbose commit messages, not a
 # workaround-able bug - accepted deliberately rather than omitting the message entirely.
+#
+# On a pull_request trigger, github.ref_name is "<pr-number>/merge", not the actual branch -
+# github.head_ref (only ever set for pull_request events) is the real source branch name.
+# PR titles are also preferred over the commit message there: they're available at trigger
+# time either way, and are deliberately written by the author to be short/clean, unlike a
+# push's raw commit message.
 run-name: >-
-  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.head_commit.message || github.event.pull_request.title || 'manual dispatch' }}
+  CLI CI - ${{ github.head_ref || github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.pull_request.title || github.event.head_commit.message || 'manual dispatch' }} #${{ github.run_number }}
 
 permissions:
   contents: read
