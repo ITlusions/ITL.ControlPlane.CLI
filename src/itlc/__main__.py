@@ -310,7 +310,8 @@ def _resolve_scopes(scope_name: Optional[str]) -> list:
 @click.option("--device", is_flag=True, help="Use device code login (no local browser needed)")
 @click.option(
     "--scope", "scope_name", default=None,
-    help="What to log into: 'controlplane' (default), 'git' (git push, no PAT), or 'all'.",
+    help="What to log into: 'controlplane' (default), 'git' (git push, no PAT), "
+    "'packages' (pip install, no PAT), or 'all'.",
 )
 def login(realm, keycloak_url, device, scope_name):
     """Interactive login with browser (Azure CLI-style), or device code with --device.
@@ -319,6 +320,7 @@ def login(realm, keycloak_url, device, scope_name):
     Scopes (--scope):
         controlplane   ITL Control Plane API (default)
         git            git push access to git.itlusions.com - no Personal Access Token
+        packages       pip install from git.itlusions.com's package registry - no Personal Access Token
         all            log into every scope, one after another
     """
     try:
@@ -326,6 +328,7 @@ def login(realm, keycloak_url, device, scope_name):
         realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
         scopes = _resolve_scopes(scope_name)
 
+        token_responses = {}
         for name, scope in scopes:
             print_info(f"Logging in: {scope.description}")
             auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
@@ -333,6 +336,7 @@ def login(realm, keycloak_url, device, scope_name):
             if not token_response:
                 print_error(f"Authentication failed for scope '{name}'")
                 sys.exit(1)
+            token_responses[name] = token_response
             print_success(f"Logged in: {scope.description}")
 
         if any(name == "git" for name, _ in scopes):
@@ -340,6 +344,26 @@ def login(realm, keycloak_url, device, scope_name):
             print_info(
                 f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper "!itlc git credential"'
             )
+        if any(name == "packages" for name, _ in scopes):
+            from .pip_keyring import PACKAGE_HOST
+            try:
+                import keyring  # noqa: F401
+                print_info(
+                    f"'itlc[keyring]' is installed - pip install from {PACKAGE_HOST} just works now, "
+                    "no --index-url needed (keyring supplies a fresh short-lived token per install)"
+                )
+            except ImportError:
+                packages_token_response = token_responses.get("packages")
+                print_info(
+                    "For 'pip install' to just work with no manual token copying: "
+                    "pip install 'itlc[keyring]', then run this login again"
+                )
+                if packages_token_response:
+                    print_info(
+                        f"Without it, right now: pip install <pkg> --index-url "
+                        f"https://itlc:{packages_token_response['access_token']}@{PACKAGE_HOST}/api/packages/<org>/pypi/simple/ "
+                        f"(expires in {packages_token_response.get('expires_in', '?')}s - re-run 'itlc login --scope packages' after that)"
+                    )
         print_info("Use 'itlc whoami' to see user info")
     except Exception as exc:
         print_error(str(exc))

@@ -28,6 +28,12 @@ SCOPES = {
         context_file=CONTEXT_DIR / "git-context.json",
         description="git push access to git.itlusions.com (no Personal Access Token)",
     ),
+    "packages": LoginScope(
+        client_id="forgejo-packages-read",
+        context_file=CONTEXT_DIR / "packages-context.json",
+        description="pip install access to git.itlusions.com's package registry (no Personal Access Token) - "
+        "install 'itlc[keyring]' so pip picks this up automatically, see pip_keyring.py",
+    ),
 }
 
 DEFAULT_SCOPE = "controlplane"

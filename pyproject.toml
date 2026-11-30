@@ -45,9 +45,20 @@ dev = [
     "black>=23.0",
     "ruff>=0.1.0",
 ]
+# pip's own keyring integration (https://pip.pypa.io/en/stable/topics/authentication/#keyring-support)
+# - see src/itlc/pip_keyring.py for why: makes `pip install` need no --index-url/embedded-token
+# boilerplate after `itlc login --scope packages`.
+keyring = [
+    "keyring>=24.0",
+]
 
 [project.scripts]
 itlc = "itlc.__main__:cli"
+
+[project.entry-points."keyring.backends"]
+# Discovered by keyring automatically (https://pypi.org/project/keyring/'s own entry-point
+# mechanism) once `itlc[keyring]` is installed - no manual keyring.set_keyring() call needed.
+itlc-packages = "itlc.pip_keyring:ItlcPackagesKeyring"
 
 [project.urls]
 Homepage = "https://github.com/ITlusions/ITL.ControlPlane.CLI"
