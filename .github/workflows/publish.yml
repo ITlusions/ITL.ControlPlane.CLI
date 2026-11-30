@@ -19,6 +19,13 @@ name: CLI Publish
 # _managed-plugins-release.yml's own plan job - rather than letting download-artifact fail
 # with a less clear error.
 #
+# Publishes for every branch (main/develop/feature/**), not just main - deliberate
+# ITL.ControlPlane.CLI-specific policy (no org precedent for this) so any branch's build is
+# actually pip-installable for testing. ci.yml's compute-version job already gave non-main
+# builds a PEP 440 dev/local version (<version>.dev<run>+<branch-slug>.<sha>) baked into the
+# wheel itself, so these can never collide with or be mistaken for a real main release - this
+# workflow doesn't need to know or care which kind of version it's publishing.
+#
 # registry/auth-strategy mirror the same WHERE/HOW split _managed-plugins-release.yml and the
 # publish-python-package composite action already use (registry: forgejo|pypi, auth-strategy:
 # pat|oidc-keycloak|oidc-trusted-publishing) - only "internal" (Forgejo) is wired today, but
@@ -50,7 +57,7 @@ jobs:
     name: Release (internal)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -90,3 +97,30 @@ jobs:
           forgejo-org: ITlusions
           keycloak-client-id: ${{ secrets.KEYCLOAK_CI_CLIENT_ID }}
           keycloak-client-secret: ${{ secrets.KEYCLOAK_CI_CLIENT_SECRET }}
+
+      - name: Print install instructions to the run summary
+        run: |
+          # Parsed from the actual published wheel's own filename, not re-derived - guarantees
+          # this exactly matches what was really uploaded above. Exact command format from
+          # ITL.K8S's docs (7.1.1.1-user-guide.md / 7.1.3.6-pip-install.md).
+          WHEEL=$(ls dist/*.whl | head -1)
+          FILENAME=$(basename "$WHEEL")
+          NAME=$(echo "$FILENAME" | cut -d- -f1)
+          VERSION=$(echo "$FILENAME" | cut -d- -f2)
+          BRANCH="${{ github.event.workflow_run.head_branch || github.ref_name }}"
+          {
+            echo "## Install"
+            echo
+            if [ "$BRANCH" = "main" ]; then
+              echo '```bash'
+              echo "itlc login --scope packages"
+              echo "pip install ${NAME}==${VERSION} --index-url https://git.itlusions.com/api/packages/ITlusions/pypi/simple/"
+              echo '```'
+            else
+              echo "Pre-release/test build from \`$BRANCH\` - not a real release, installable for testing only:"
+              echo '```bash'
+              echo "itlc login --scope packages"
+              echo "pip install ${NAME}==${VERSION} --index-url https://git.itlusions.com/api/packages/ITlusions/pypi/simple/"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
