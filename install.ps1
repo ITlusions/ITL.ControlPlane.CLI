@@ -1,5 +1,6 @@
-# Installs itlc (with the pip-keyring extra, for transparent `pip install` auth against
-# git.itlusions.com's package registry - see src/itlc/pip_keyring.py) and leaves the final
+# Installs itlc plus the 'packages-auth' plugin (a pip keyring backend for transparent auth
+# against git.itlusions.com's package registry - see
+# ITL.ControlPlane.CLI.Plugins/plugins/packages-auth) and leaves the final
 # `itlc login --scope packages` step to you - an unattended script shouldn't log in on your
 # behalf.
 #
@@ -25,8 +26,11 @@ if (-not $Python) {
     exit 1
 }
 
-Write-Host "Installing itlc (with keyring support) from $RepoUrl ..."
-& $Python -m pip install --upgrade "itlc[keyring] @ git+$RepoUrl"
+Write-Host "Installing itlc from $RepoUrl ..."
+& $Python -m pip install --upgrade "itlc @ git+$RepoUrl"
+
+Write-Host "Installing the packages-auth plugin ..."
+itlc plugins install packages-auth
 
 Write-Host ""
 Write-Host "Installed. Next (manual, one-time):"

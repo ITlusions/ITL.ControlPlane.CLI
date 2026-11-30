@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs itlc (with the pip-keyring extra, for transparent `pip install` auth against
-# git.itlusions.com's package registry - see src/itlc/pip_keyring.py) and leaves the final
+# Installs itlc plus the 'packages-auth' plugin (a pip keyring backend for transparent auth
+# against git.itlusions.com's package registry - see
+# ITL.ControlPlane.CLI.Plugins/plugins/packages-auth) and leaves the final
 # `itlc login --scope packages` step to you - an unattended script shouldn't log in on your
 # behalf.
 #
@@ -25,8 +26,11 @@ if [ -z "$PYTHON" ]; then
   exit 1
 fi
 
-echo "Installing itlc (with keyring support) from $REPO_URL ..."
-"$PYTHON" -m pip install --upgrade "itlc[keyring] @ git+${REPO_URL}"
+echo "Installing itlc from $REPO_URL ..."
+"$PYTHON" -m pip install --upgrade "itlc @ git+${REPO_URL}"
+
+echo "Installing the packages-auth plugin ..."
+itlc plugins install packages-auth
 
 echo ""
 echo "Installed. Next (manual, one-time):"

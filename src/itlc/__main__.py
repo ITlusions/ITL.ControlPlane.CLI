@@ -345,18 +345,22 @@ def login(realm, keycloak_url, device, scope_name):
                 f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper "!itlc git credential"'
             )
         if any(name == "packages" for name, _ in scopes):
-            from .pip_keyring import PACKAGE_HOST
+            PACKAGE_HOST = "git.itlusions.com"
             try:
-                import keyring  # noqa: F401
+                import itlc_packages_auth  # noqa: F401
+                has_plugin = True
+            except ImportError:
+                has_plugin = False
+            if has_plugin:
                 print_info(
-                    f"'itlc[keyring]' is installed - pip install from {PACKAGE_HOST} just works now, "
+                    f"'packages-auth' plugin is installed - pip install from {PACKAGE_HOST} just works now, "
                     "no --index-url needed (keyring supplies a fresh short-lived token per install)"
                 )
-            except ImportError:
+            else:
                 packages_token_response = token_responses.get("packages")
                 print_info(
                     "For 'pip install' to just work with no manual token copying: "
-                    "pip install 'itlc[keyring]', then run this login again"
+                    "itlc plugins install packages-auth, then run this login again"
                 )
                 if packages_token_response:
                     print_info(
