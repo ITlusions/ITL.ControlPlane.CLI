@@ -4,6 +4,21 @@ name: CLI CI
 # Caller for the reusable CI workflow from ITlusions/ITL.Github - same pattern
 # ITL.ControlPlane.CLI.Plugins uses (_managed-plugin-ci.yml), but _managed-ci-python.yml is the
 # single-package equivalent: this repo is one package, not a multi-plugin repo.
+#
+# Release/versioning/gitflow (plan + release jobs below) merged in from the former standalone
+# release.yml - same standardized process ITL.ControlPlane.CLI.Plugins' own
+# _managed-plugins-release.yml "plan" job already uses end to end, adapted only for one
+# package instead of a plugins JSON array/matrix:
+#   - version: read from pyproject.toml's own version field, bumped by hand, never
+#     auto-incremented by CI.
+#   - tag: v<version> (Plugins' plugin/<name>/v<version> minus the per-plugin <name>/
+#     segment).
+#   - gate: only release when that tag doesn't exist yet AND the ci job above actually
+#     succeeded - identical two-part gate to Plugins' plan job, simpler here since plan/
+#     release are now jobs in the SAME run as ci (needs: ci), so the wheel artifact is just
+#     this run's own, no cross-run artifact lookup needed at all.
+#   - release notes: commits since the last v* tag, same git log shape Plugins generates.
+#   - release creation: delegated to the shared _managed-release-gh.yml, not reimplemented.
 # ---------------------------------------------------------------------------
 on:
   push:
@@ -51,3 +66,70 @@ jobs:
     permissions:
       contents: read
       id-token: write
+
+  plan-release:
+    name: Plan release
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should-release: ${{ steps.plan.outputs.should-release }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      package: ${{ steps.plan.outputs.package }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Determine whether this version needs a new tag/release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Same two-part gate as _managed-plugins-release.yml's plan job: only release when
+          # the tag doesn't exist yet. The CI-succeeded half of the gate is now this job's own
+          # `needs: ci`, since plan/release run in the same workflow as ci.
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          PACKAGE=$(sed -n 's/^name = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          TAG="v${VERSION}"
+
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            echo "Tag $TAG already exists; nothing to release"
+            echo "should-release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tag $TAG does not exist yet; releasing $PACKAGE $VERSION"
+            echo "should-release=true" >> "$GITHUB_OUTPUT"
+
+            previous=$(git tag -l 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -1)
+            range="HEAD"
+            if [ -n "$previous" ]; then range="${previous}..HEAD"; fi
+            commits=$(git log --format='- %s (%h)' "$range")
+            {
+              echo "notes<<EOF"
+              printf '## Changes in %s\n\n%s\n' "$PACKAGE" "${commits:-No commits}"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release ${{ needs.plan-release.outputs.package }} ${{ needs.plan-release.outputs.version }}
+    needs: plan-release
+    if: needs.plan-release.outputs.should-release == 'true'
+    uses: ITlusions/ITL.Github/.github/workflows/_managed-release-gh.yml@main
+    permissions:
+      contents: write
+      actions: read
+    with:
+      tag: ${{ needs.plan-release.outputs.tag }}
+      release-name: "${{ needs.plan-release.outputs.package }} ${{ needs.plan-release.outputs.version }}"
+      body: ${{ needs.plan-release.outputs.notes }}
+      generate-release-notes: false
+      artifact-name: "itlc-wheel"
