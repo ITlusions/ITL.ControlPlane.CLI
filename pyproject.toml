@@ -64,3 +64,9 @@ target-version = ["py310"]
 [tool.ruff]
 line-length = 100
 select = ["E", "F", "I"]
+
+[tool.pytest.ini_options]
+# Silences pytest-asyncio's PytestDeprecationWarning (confirmed live in a real CI run):
+# "asyncio_default_fixture_loop_scope" is unset. "function" matches the scope pytest-asyncio
+# itself will default to once this setting is removed in a future version.
+asyncio_default_fixture_loop_scope = "function"

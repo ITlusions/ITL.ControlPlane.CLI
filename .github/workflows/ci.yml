@@ -67,6 +67,7 @@ jobs:
     outputs:
       version: ${{ steps.compute.outputs.version }}
       is-main: ${{ steps.compute.outputs.is-main }}
+      artifact-name: ${{ steps.compute.outputs.artifact-name }}
     steps:
       - name: Checkout (full tag history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,18 +123,27 @@ jobs:
             echo "Floor (pyproject.toml): $FLOOR; highest tag: ${MAXTAG:-none}; computed release: $RELEASE"
           fi
 
+          # Branch slug, also used (beyond the dev-version suffix below) to disambiguate the
+          # build artifact's name - feature/develop/main now all build and publish
+          # independently, so a plain "itlc-wheel" artifact name is ambiguous/risky once more
+          # than one branch's run can be in flight (confirmed from a real Actions run's
+          # artifact listing). PEP 440 local-version segment allows only [a-z0-9] plus -/_/.
+          # separators (confirmed against Forgejo 17.0.2's own pypi.go versionMatcher regex) -
+          # slugify accordingly: lowercase, non-alnum (including the "/" in feature/<name>)
+          # collapsed to '-'.
+          SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
+
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             echo "is-main=true" >> "$GITHUB_OUTPUT"
             echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
           else
             echo "is-main=false" >> "$GITHUB_OUTPUT"
-            # PEP 440 local-version segment allows only [a-z0-9] plus -/_/. separators
-            # (confirmed against Forgejo 17.0.2's own pypi.go versionMatcher regex) - slugify
-            # accordingly: lowercase, non-alnum collapsed to '-'.
-            SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
             SHA7="${GITHUB_SHA:0:7}"
-            echo "version=${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}" >> "$GITHUB_OUTPUT"
+            RELEASE="${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}"
+            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
           fi
+          ARTIFACT_SAFE_VERSION=$(echo "$RELEASE" | tr '+' '-')
+          echo "artifact-name=itlc-wheel-${ARTIFACT_SAFE_VERSION}-${SLUG}" >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -141,7 +151,7 @@ jobs:
     uses: ITlusions/ITL.Github/.github/workflows/_managed-ci-python.yml@main
     with:
       python-version: "3.12"
-      artifact-name: "itlc-wheel"
+      artifact-name: ${{ needs.compute-version.outputs.artifact-name }}
       version: ${{ needs.compute-version.outputs.version }}
       ruff-src: "src/"
       test-path: "tests/"
@@ -226,7 +236,7 @@ jobs:
 
   release:
     name: Release ${{ needs.plan-release.outputs.package }} ${{ needs.plan-release.outputs.version }}
-    needs: plan-release
+    needs: [compute-version, plan-release]
     if: needs.plan-release.outputs.should-release == 'true'
     uses: ITlusions/ITL.Github/.github/workflows/_managed-release-gh.yml@main
     permissions:
@@ -237,4 +247,4 @@ jobs:
       release-name: "${{ needs.plan-release.outputs.package }} ${{ needs.plan-release.outputs.version }}"
       body: ${{ needs.plan-release.outputs.notes }}
       generate-release-notes: false
-      artifact-name: "itlc-wheel"
+      artifact-name: ${{ needs.compute-version.outputs.artifact-name }}
