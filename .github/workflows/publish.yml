@@ -68,23 +68,28 @@ jobs:
         id: ci-run
         run: echo "id=${{ github.event.workflow_run.id || github.run_id }}" >> "$GITHUB_OUTPUT"
 
-      - name: Check the expected wheel artifact exists on that CI run
-        id: check-artifact
+      - name: Find the wheel artifact on that CI run
+        id: find-artifact
+        # The artifact name now carries the version and branch slug (itlc-wheel-<version>-
+        # <branch-slug>) so feature/develop/main's independent builds/publishes can never be
+        # ambiguous with each other - discovered by prefix rather than an exact hardcoded
+        # name, since this workflow doesn't independently recompute ci.yml's version/slug.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          has_artifact=$(gh api "repos/${{ github.repository }}/actions/runs/${{ steps.ci-run.outputs.id }}/artifacts" \
-            --jq '.artifacts[] | select(.name == "itlc-wheel") | .name')
-          if [ -z "$has_artifact" ]; then
-            echo "No itlc-wheel artifact on CI run ${{ steps.ci-run.outputs.id }} - nothing to publish" >&2
+          ARTIFACT=$(gh api "repos/${{ github.repository }}/actions/runs/${{ steps.ci-run.outputs.id }}/artifacts" \
+            --jq '.artifacts[] | select(.name | startswith("itlc-wheel-")) | .name' | head -1)
+          if [ -z "$ARTIFACT" ]; then
+            echo "No itlc-wheel-* artifact on CI run ${{ steps.ci-run.outputs.id }} - nothing to publish" >&2
             exit 1
           fi
-          echo "itlc-wheel artifact found on CI run ${{ steps.ci-run.outputs.id }}"
+          echo "Found artifact: $ARTIFACT"
+          echo "name=$ARTIFACT" >> "$GITHUB_OUTPUT"
 
       - name: Download wheel artifact from CI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
-          name: itlc-wheel
+          name: ${{ steps.find-artifact.outputs.name }}
           run-id: ${{ steps.ci-run.outputs.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dist/
