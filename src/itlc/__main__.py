@@ -451,6 +451,21 @@ def whoami(scope_name):
         sys.exit(1)
 
 
+@cli.command("list-resources")
+@click.option("--output", "-o", type=click.Choice(["json", "table"]), default="table")
+def list_resources_cmd(output):
+    """List every itlc-login resource with its stable resource_id, az-cli-style - the
+    enumeration companion to 'get-token --resource <name-or-uuid>' and 'login --scope <name>'."""
+    from itl_controlplane_sdk.auth.scopes import list_resources
+    resources = list_resources()
+    if output == "json":
+        click.echo(json.dumps(resources, indent=2))
+        return
+    click.echo(f"{'NAME':<14}{'RESOURCE_ID':<38}{'DEFAULT':<10}ACTIONS")
+    for r in resources:
+        click.echo(f"{r['name']:<14}{r['resource_id']:<38}{r['default_action']:<10}{', '.join(r['actions'])}")
+
+
 @cli.command()
 @click.option("--scope", "scope_name", default=None, help="Which login to clear: a name, or 'all' (default: controlplane).")
 def logout(scope_name):
