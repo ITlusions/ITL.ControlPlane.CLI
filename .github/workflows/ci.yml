@@ -68,7 +68,7 @@ on:
 # time either way, and are deliberately written by the author to be short/clean, unlike a
 # push's raw commit message.
 run-name: >-
-  CLI CI - ${{ github.head_ref || github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.pull_request.title || github.event.head_commit.message || 'manual dispatch' }} #${{ github.run_number }}
+  CLI CI - ${{ github.head_ref || github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.pull_request.title || github.event.head_commit.message || 'manual dispatch' }} #${{ github.run_number }} (${{ github.run_id }})
 
 permissions:
   contents: read
