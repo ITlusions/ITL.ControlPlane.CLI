@@ -337,7 +337,10 @@ def login(realm, keycloak_url, device, scope_name):
         token_responses = {}
         for name, resource, scope in scopes:
             print_info(f"Logging in: {scope.description}")
-            auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+            auth = InteractiveAuth(
+                keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file,
+                extra_scope=scope.request_scope,
+            )
             token_response = auth.device_login(realm) if device else auth.login(realm)
             if not token_response:
                 print_error(f"Authentication failed for scope '{name}'")

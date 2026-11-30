@@ -63,12 +63,21 @@ class InteractiveAuth:
     """
     
     def __init__(self, keycloak_url: str, realm: str, client_id: str = 'itl-cli',
-                 context_file: Optional[Path] = None):
+                 context_file: Optional[Path] = None, extra_scope: Optional[str] = None):
         self.keycloak_url = keycloak_url.rstrip('/')
         self.realm = realm
         self.client_id = client_id
         self.callback_port = 8765
         self.redirect_uri = f'http://localhost:{self.callback_port}/callback'
+        # A Keycloak OPTIONAL client-scope to request alongside the default "openid profile
+        # email" (e.g. "forgejo-packages-read") - only included when a scope's
+        # LoginScope.request_scope names one (see login_scopes.py). NOT safe to pass
+        # speculatively: live-tested against the device-authorization endpoint, requesting a
+        # scope name the client doesn't actually have attached as optional is a hard
+        # `400 invalid_scope`, not a silent no-op - so request_scope must only be set once the
+        # realm's client-scope + attachment actually exist (see ITL.Forgejo's
+        # package-read-access.yaml for the packages.read case).
+        self.scope_string = 'openid profile email' + (f' {extra_scope}' if extra_scope else '')
 
         # Context storage - a distinct client_id (e.g. "forgejo" for itlc git) gets its own
         # context file by default, so logging in for one purpose never clobbers another's
@@ -116,7 +125,7 @@ class InteractiveAuth:
             'client_id': self.client_id,
             'redirect_uri': self.redirect_uri,
             'response_type': 'code',
-            'scope': 'openid profile email',
+            'scope': self.scope_string,
             'code_challenge': code_challenge,
             'code_challenge_method': 'S256',
         }
@@ -206,7 +215,7 @@ class InteractiveAuth:
         try:
             response = requests.post(
                 f"{base_url}/auth/device",
-                data={'client_id': self.client_id, 'scope': 'openid profile email'},
+                data={'client_id': self.client_id, 'scope': self.scope_string},
                 timeout=10,
             )
         except requests.RequestException as e:

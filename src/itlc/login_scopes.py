@@ -19,14 +19,18 @@ discoverability (`git.push` reads better than an undocumented flat `git`), not (
 needing fewer Keycloak clients.
 
 That said, real client consolidation IS possible and has been live-verified (see
-`ITL.Forgejo`'s `docs/1-ci-integrations/1.2-security.md`, "`--claim-eq` is generic"): Forgejo's
+`ITL.Forgejo`'s `docs/1-ci-integrations/1.2-security.md`, "`--claim-eq` is generic") and is now
+the default pattern for new resources going forward (same doc, "Going forward"): Forgejo's
 `--claim-eq` accepts any claim name, not just `azp`, so one Keycloak client with N optional
 client-scopes (each adding its own custom claim via a protocol mapper, requested with
-`&scope=<name>` at token time) can back N Authorized Integrations instead of needing N
-clients. `resolve_client_id()`/`RESOURCE_CLIENTS` below would need to grow a per-action
-"which optional scope to request" field to adopt this - not done yet, since it also means this
-module's auth flow would need to pass that scope through to the token request, which it
-doesn't do today.
+`&scope=<name>` at token time) can back N Authorized Integrations instead of needing N clients.
+`packages.read` has been migrated to it - its `LoginScope.request_scope` names the optional
+Keycloak client-scope `login()`/`device_login()` request alongside `openid profile email`.
+`git.push` and `controlplane.admin` haven't been migrated (their `request_scope` is `None`,
+meaning "request nothing extra" - today's original behavior); `ciIntegrations`/the
+`CIIntegration` CRD are the deliberately-untouched legacy shape (real CI pipelines already
+depend on those exact client IDs/secrets as configured GitHub secrets - a separate migration
+decision, not covered here).
 
 The resource -> Keycloak client_id mapping itself lives in `itl_controlplane_sdk.auth`
 (`RESOURCE_CLIENTS`) - pure data, no CLI dependencies - so anything other than `itlc` can look
@@ -47,6 +51,10 @@ class LoginScope(NamedTuple):
     # None = InteractiveAuth's own default (~/.itl/context.json)
     context_file: Optional[Path]
     description: str
+    # Keycloak optional client-scope to request alongside "openid profile email" at token time
+    # (see itl_controlplane_sdk.auth.scopes.ScopeAction) - None means "request nothing extra",
+    # i.e. this action hasn't been migrated to the single-client/optional-client-scope pattern.
+    request_scope: Optional[str] = None
 
 
 class LoginResource(NamedTuple):
@@ -87,6 +95,7 @@ RESOURCES: Dict[str, LoginResource] = {
                 client_id=action["client_id"],
                 context_file=_CLI_FIELDS[resource_name][action_name]["context_file"],
                 description=_CLI_FIELDS[resource_name][action_name]["description"],
+                request_scope=action.get("request_scope"),
             )
             for action_name, action in resource["actions"].items()
         },
