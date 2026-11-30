@@ -1,70 +1,50 @@
-"""
-Registry of what `itlc login` can log into - one Keycloak client + cached-context file per
-scope, so logging in for one purpose never clobbers another's cached token/refresh_token.
-`itlc login` defaults to DEFAULT_SCOPE; `--scope <name>` picks a different one, `--scope all`
+"""itlc's own CLI-specific view of `itl_controlplane_sdk.auth`'s `REGISTRY` - one Keycloak
+client + cached-context file per scope, so logging in for one purpose never clobbers another's
+cached token/refresh_token. `itlc login` defaults to DEFAULT_SCOPE; `--scope <name>` picks a
+different one (bare resource name, dotted "resource.action", or a resource_id UUID - all three
+resolve the same way `az account get-access-token --resource <id-or-name>` does), `--scope all`
 logs into every scope in one go.
 
-Scope names are `resource.action` (e.g. "git.push", "packages.read") - az-cli-style, so a new
-action can be added under an existing resource later without a naming collision or a breaking
-rename. A bare resource name (`--scope git`) is shorthand for that resource's default action
-(`git.push`) and keeps working unchanged - every resource has exactly one action today, so the
-bare form is what every existing command/doc already uses.
-
-This is currently a naming/resolution layer only, not yet a client-consolidation one: today
-each action still gets its own Keycloak client + Forgejo Authorized Integration, keyed on a
-fixed `claim-eq azp=<client_id>` match - one client's token carries the same claims on every
-request under the *current* setup, so it can't yet serve two different Forgejo identities or
-scopes depending on what the caller asked for. Grouping actions under a resource here is about
-discoverability (`git.push` reads better than an undocumented flat `git`), not (yet) about
-needing fewer Keycloak clients.
-
-That said, real client consolidation IS possible and has been live-verified (see
-`ITL.Forgejo`'s `docs/1-ci-integrations/1.2-security.md`, "`--claim-eq` is generic") and is now
-the default pattern for new resources going forward (same doc, "Going forward"): Forgejo's
-`--claim-eq` accepts any claim name, not just `azp`, so one Keycloak client with N optional
-client-scopes (each adding its own custom claim via a protocol mapper, requested with
-`&scope=<name>` at token time) can back N Authorized Integrations instead of needing N clients.
-`packages.read` has been migrated to it - its `LoginScope.request_scope` names the optional
-Keycloak client-scope `login()`/`device_login()` request alongside `openid profile email`.
-`git.push` and `controlplane.admin` haven't been migrated (their `request_scope` is `None`,
-meaning "request nothing extra" - today's original behavior); `ciIntegrations`/the
-`CIIntegration` CRD are the deliberately-untouched legacy shape (real CI pipelines already
-depend on those exact client IDs/secrets as configured GitHub secrets - a separate migration
-decision, not covered here).
-
-The resource -> Keycloak client_id mapping itself lives in `itl_controlplane_sdk.auth`
-(`RESOURCE_CLIENTS`) - pure data, no CLI dependencies - so anything other than `itlc` can look
-up "which Keycloak client serves packages-read access" without pulling in this CLI's own
-click/device-flow/token-cache stack. This module layers itlc's own CLI-specific fields
-(context_file, description) on top of that shared data.
+This module only adds itlc's own concerns (a per-scope context file path, a human-readable
+description) on top of the SDK's `Action`/`Resource`/`REGISTRY` - it does not redefine the
+client_id/request_scope mapping, which lives in `itl_controlplane_sdk.auth` so that something
+other than itlc (a future web dashboard, a standalone script, code in another language) can
+look up the same data without pulling in this CLI's own click/device-flow/token-cache stack.
 """
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
-from itl_controlplane_sdk.auth import RESOURCE_CLIENTS
+from itl_controlplane_sdk.auth import REGISTRY, Action
 
 CONTEXT_DIR = Path.home() / ".itl"
 
 
-class LoginScope(NamedTuple):
-    client_id: str
-    # None = InteractiveAuth's own default (~/.itl/context.json)
+@dataclass(frozen=True)
+class LoginAction:
+    """itlc's own view of one resource.action - the SDK's `Action` (client_id, request_scope)
+    plus this CLI's own per-scope context file and description. `client_id`/`request_scope`
+    are exposed as properties delegating to the wrapped `Action`, not duplicated here, so
+    there's exactly one place (the SDK) that owns what Keycloak client/scope a resource.action
+    actually uses.
+    """
+
+    action: Action
     context_file: Optional[Path]
     description: str
-    # Keycloak optional client-scope to request alongside "openid profile email" at token time
-    # (see itl_controlplane_sdk.auth.scopes.ScopeAction) - None means "request nothing extra",
-    # i.e. this action hasn't been migrated to the single-client/optional-client-scope pattern.
-    request_scope: Optional[str] = None
+
+    @property
+    def client_id(self) -> str:
+        return self.action.client_id
+
+    @property
+    def request_scope(self) -> Optional[str]:
+        return self.action.request_scope
 
 
-class LoginResource(NamedTuple):
-    default_action: str
-    actions: Dict[str, LoginScope]
-
-
-# CLI-specific fields (context_file, description) for each resource.action - keyed the same
-# way as itl_controlplane_sdk.auth.RESOURCE_CLIENTS, so RESOURCES below is built by composing
-# the SDK's client_id data with this CLI-only data, not by redefining the client_id mapping here.
+# itlc-only fields (context_file, description) for each resource.action - keyed the same way
+# as itl_controlplane_sdk.auth.REGISTRY, composed with its Action objects in resolve_scope()/
+# all_scopes() below rather than redefining client_id/request_scope here.
 _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
     "controlplane": {
         "admin": {
@@ -97,80 +77,46 @@ _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
     },
 }
 
-RESOURCES: Dict[str, LoginResource] = {
-    resource_name: LoginResource(
-        default_action=resource["default_action"],
-        actions={
-            action_name: LoginScope(
-                client_id=action["client_id"],
-                context_file=_CLI_FIELDS[resource_name][action_name]["context_file"],
-                description=_CLI_FIELDS[resource_name][action_name]["description"],
-                request_scope=action.get("request_scope"),
-            )
-            for action_name, action in resource["actions"].items()
-        },
-    )
-    for resource_name, resource in RESOURCE_CLIENTS.items()
-}
-
 DEFAULT_SCOPE = "controlplane"
-
-# Backward-compat for anything still importing the old flat shape directly (e.g.
-# git_credential.py below, and the separate itlc-packages-auth plugin package, which isn't
-# part of this refactor's own commit) - each bare resource name maps to its default action's
-# LoginScope, same value `resolve_scope("<name>")` would have returned before dotted scopes
-# existed. New code should prefer `resolve_scope`/`RESOURCES` instead.
-SCOPES: Dict[str, LoginScope] = {
-    name: resource.actions[resource.default_action] for name, resource in RESOURCES.items()
-}
 
 
 class UnknownScopeError(ValueError):
     """Raised by resolve_scope with a message already formatted for print_error()."""
 
 
-def resolve_scope(name: str) -> Tuple[str, str, LoginScope]:
-    """Resolve a scope name - bare resource ("git") or dotted resource.action ("git.push") -
-    into (full_name, resource, LoginScope). full_name is always the dotted form, even when the
-    caller passed the bare shorthand, so downstream code (the login/whoami/logout commands'
-    per-resource post-processing) can key off `resource` without re-parsing.
-    """
-    if "." in name:
-        resource, _, action = name.partition(".")
-        if resource not in RESOURCES:
-            raise UnknownScopeError(
-                f"Unknown scope '{name}'. No resource '{resource}'. Choices: {', '.join(RESOURCES)}, all"
-            )
-        actions = RESOURCES[resource].actions
-        if action not in actions:
-            raise UnknownScopeError(
-                f"Unknown scope '{name}'. '{resource}' has no action '{action}'. "
-                f"Choices: {', '.join(f'{resource}.{a}' for a in actions)}"
-            )
-        return f"{resource}.{action}", resource, actions[action]
+def _login_action(resource_name: str, action: Action) -> LoginAction:
+    fields = _CLI_FIELDS[resource_name][action.name]
+    return LoginAction(action=action, context_file=fields["context_file"], description=fields["description"])
 
-    if name not in RESOURCES:
-        raise UnknownScopeError(f"Unknown scope '{name}'. Choices: {', '.join(RESOURCES)}, all")
-    resource = RESOURCES[name]
-    return f"{name}.{resource.default_action}", name, resource.actions[resource.default_action]
+
+def resolve_scope(name: str) -> Tuple[str, str, LoginAction]:
+    """Resolve a scope identifier - bare resource ("git"), dotted "resource.action"
+    ("git.push"), or a resource_id UUID - into (full_name, resource_name, LoginAction).
+    full_name is always the dotted form, even for a bare/UUID identifier, so downstream code
+    (login/whoami/logout's per-resource post-processing) can key off `resource_name` without
+    re-parsing.
+    """
+    try:
+        full_name, resource_name, action = REGISTRY.resolve(name)
+    except KeyError as exc:
+        raise UnknownScopeError(str(exc)) from exc
+    return full_name, resource_name, _login_action(resource_name, action)
 
 
 def all_scopes() -> list:
-    """Every (full_name, resource, LoginScope) across every resource and action - what
+    """Every (full_name, resource_name, LoginAction) across every resource and action - what
     `--scope all` expands to."""
     return [
-        (f"{resource_name}.{action_name}", resource_name, scope)
-        for resource_name, resource in RESOURCES.items()
-        for action_name, scope in resource.actions.items()
+        (f"{resource.name}.{action.name}", resource.name, _login_action(resource.name, action))
+        for resource in REGISTRY
+        for action in resource.actions.values()
     ]
 
 
-def get_cached_access_token(keycloak_url: str, realm: str, scope: LoginScope) -> Optional[str]:
+def get_cached_access_token(keycloak_url: str, realm: str, scope: LoginAction) -> Optional[str]:
     """az-cli-style `get-access-token --resource <id>`: return a usable access token for an
     ALREADY-LOGGED-IN scope, from its own cached session - never prompts, never needs a fresh
-    client-secret. Generalizes git_credential.py's own `_get_fresh_access_token()` (which stays
-    as-is, hardcoded to the git scope, rather than being refactored to call this - this is new,
-    additive logic, not a replacement) to any scope.
+    client-secret.
 
     Returns None if there's no cached session at all (caller should tell the user to run
     `itlc login --scope <name>` first) - never silently returns a token that was never issued.

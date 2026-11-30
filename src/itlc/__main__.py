@@ -148,14 +148,8 @@ def get_token(client_id, client_secret, resource_name, output, realm, keycloak_u
                         "they're two different ways of calling this command.")
             sys.exit(1)
         from .login_scopes import UnknownScopeError, get_cached_access_token, resolve_scope
-        from itl_controlplane_sdk.auth.scopes import resolve_resource_name
         try:
-            resolved_name = resolve_resource_name(resource_name)
-        except KeyError as exc:
-            print_error(str(exc))
-            sys.exit(1)
-        try:
-            _, _, scope = resolve_scope(resolved_name)
+            resolved_name, _, scope = resolve_scope(resource_name)
         except UnknownScopeError as exc:
             print_error(str(exc))
             sys.exit(1)
@@ -456,14 +450,18 @@ def whoami(scope_name):
 def list_resources_cmd(output):
     """List every itlc-login resource with its stable resource_id, az-cli-style - the
     enumeration companion to 'get-token --resource <name-or-uuid>' and 'login --scope <name>'."""
-    from itl_controlplane_sdk.auth.scopes import list_resources
-    resources = list_resources()
+    from itl_controlplane_sdk.auth import REGISTRY
+    resources = REGISTRY.list_resources()
     if output == "json":
-        click.echo(json.dumps(resources, indent=2))
+        click.echo(json.dumps([
+            {"name": r.name, "resource_id": r.resource_id, "default_action": r.default_action,
+             "actions": list(r.actions)}
+            for r in resources
+        ], indent=2))
         return
     click.echo(f"{'NAME':<14}{'RESOURCE_ID':<38}{'DEFAULT':<10}ACTIONS")
     for r in resources:
-        click.echo(f"{r['name']:<14}{r['resource_id']:<38}{r['default_action']:<10}{', '.join(r['actions'])}")
+        click.echo(f"{r.name:<14}{r.resource_id:<38}{r.default_action:<10}{', '.join(r.actions)}")
 
 
 @cli.command()

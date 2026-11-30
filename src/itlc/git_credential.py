@@ -18,10 +18,10 @@ import sys
 from typing import Optional
 
 from .interactive_auth import InteractiveAuth
-from .login_scopes import SCOPES
+from .login_scopes import resolve_scope
 
 FORGEJO_HOST = "git.itlusions.com"
-_SCOPE = SCOPES["git"]
+_, _, _SCOPE = resolve_scope("git.push")
 
 
 def _auth(keycloak_url: str, realm: str) -> InteractiveAuth:
