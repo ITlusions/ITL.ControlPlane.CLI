@@ -33,7 +33,11 @@ jobs:
       artifact-name: "itlc-wheel"
       ruff-src: "src/"
       test-path: "tests/"
-      requirements-file: "pyproject.toml"
+      # requirements-file left at its default ("requirements.txt", which doesn't exist here -
+      # the reusable workflow's `pip install -r` step is skipped harmlessly) - this repo is
+      # pyproject.toml-only, no requirements.txt. Passing "pyproject.toml" there instead
+      # (confirmed live) breaks: pip -r treats it as a requirements.txt and chokes on
+      # "[build-system]". extra-install below is what actually installs the package + deps.
       extra-install: "pip install -e ."
     permissions:
       contents: read
