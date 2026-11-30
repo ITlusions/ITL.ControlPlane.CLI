@@ -163,3 +163,33 @@ def all_scopes() -> list:
         for resource_name, resource in RESOURCES.items()
         for action_name, scope in resource.actions.items()
     ]
+
+
+def get_cached_access_token(keycloak_url: str, realm: str, scope: LoginScope) -> Optional[str]:
+    """az-cli-style `get-access-token --resource <id>`: return a usable access token for an
+    ALREADY-LOGGED-IN scope, from its own cached session - never prompts, never needs a fresh
+    client-secret. Generalizes git_credential.py's own `_get_fresh_access_token()` (which stays
+    as-is, hardcoded to the git scope, rather than being refactored to call this - this is new,
+    additive logic, not a replacement) to any scope.
+
+    Returns None if there's no cached session at all (caller should tell the user to run
+    `itlc login --scope <name>` first) - never silently returns a token that was never issued.
+    Attempts a refresh if a refresh_token is cached; if the flow that produced this session has
+    no refresh_token at all (confirmed this session: client_credentials grants return
+    refresh_expires_in: 0, and some DIRECT_GRANT/DEVICE flows may not issue one either,
+    depending on realm config), falls back to the existing cached access_token as-is - it may
+    already be expired, in which case the caller's own request fails with a clean 401/403
+    rather than this function guessing; it does not decode/inspect the token to pre-check
+    expiry itself.
+    """
+    from .interactive_auth import InteractiveAuth
+
+    auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+    context = auth.get_context()
+    if not context or not context.get("access_token"):
+        return None
+
+    refreshed = auth.refresh_token()
+    if refreshed:
+        return refreshed.get("access_token")
+    return context.get("access_token")

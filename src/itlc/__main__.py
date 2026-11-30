@@ -130,12 +130,50 @@ def cli(ctx: click.Context) -> None:
 @cli.command("get-token")
 @click.option("--client-id", help="Service account client ID")
 @click.option("--client-secret", help="Service account client secret")
+@click.option(
+    "--resource", "resource_name",
+    help="az-cli-style: pull a token from an already-logged-in 'itlc login --scope <resource>' "
+    "session, by resource name ('packages.write') or its stable resource_id UUID - no "
+    "client-secret needed. Mutually exclusive with --client-id/--client-secret.",
+)
 @click.option("--output", "-o", type=click.Choice(["json", "token", "table"]), default="token")
 @click.option("--realm", help="Keycloak realm")
 @click.option("--keycloak-url", help="Keycloak URL")
 @click.option("--no-cache", is_flag=True, help="Skip cache, always get fresh token")
-def get_token(client_id, client_secret, output, realm, keycloak_url, no_cache):
-    """Get access token for a service account."""
+def get_token(client_id, client_secret, resource_name, output, realm, keycloak_url, no_cache):
+    """Get access token for a service account, or (--resource) from an existing login session."""
+    if resource_name:
+        if client_id or client_secret:
+            print_error("--resource cannot be combined with --client-id/--client-secret - "
+                        "they're two different ways of calling this command.")
+            sys.exit(1)
+        from .login_scopes import UnknownScopeError, get_cached_access_token, resolve_scope
+        from itl_controlplane_sdk.auth.scopes import resolve_resource_name
+        try:
+            resolved_name = resolve_resource_name(resource_name)
+        except KeyError as exc:
+            print_error(str(exc))
+            sys.exit(1)
+        try:
+            _, _, scope = resolve_scope(resolved_name)
+        except UnknownScopeError as exc:
+            print_error(str(exc))
+            sys.exit(1)
+        kc_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
+        kc_realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
+        access_token = get_cached_access_token(kc_url, kc_realm, scope)
+        if not access_token:
+            print_error(f"Not logged in to '{resolved_name}'. Run 'itlc login --scope {resolved_name}' first.")
+            sys.exit(1)
+        if output == "token":
+            click.echo(access_token)
+        elif output == "json":
+            click.echo(json.dumps({"access_token": access_token, "resource": resolved_name}, indent=2))
+        elif output == "table":
+            print_success(f"Token for '{resolved_name}' (from existing session)")
+            click.echo(f"Token: {access_token[:30]}...{access_token[-20:]}")
+        return
+
     try:
         client = KeycloakClient(keycloak_url, realm)
         if not client_id or not client_secret:
