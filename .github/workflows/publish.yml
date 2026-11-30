@@ -56,7 +56,7 @@ on:
 # truncation function exists in GitHub Actions expressions - a multi-line message renders as
 # a multi-line title).
 run-name: >-
-  CLI Publish - ${{ github.event.workflow_run.head_branch || github.ref_name }} - ${{ github.event.workflow_run.head_commit.message || 'manual dispatch' }} #${{ github.run_number }} (${{ github.run_id }})
+  CLI Publish - ${{ github.event.workflow_run.head_branch || github.ref_name }} - ${{ github.event.workflow_run.head_commit.message || 'manual dispatch' }} (${{ github.run_id }})
 
 permissions:
   contents: read
