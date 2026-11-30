@@ -77,6 +77,7 @@ jobs:
         id: compute
         env:
           VERSION_OVERRIDE: ${{ inputs.version-override }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           # Same algorithm as ITlusions' real helm-chart-pipeline-cli
           # (ITL.Github/cli/helm-pipeline-cli/.../charts/versioning.py: ReleaseVersioner.
@@ -133,8 +134,6 @@ jobs:
             SHA7="${GITHUB_SHA:0:7}"
             echo "version=${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          GITHUB_SHA: ${{ github.sha }}
 
   ci:
     name: CI
