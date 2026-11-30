@@ -294,14 +294,16 @@ def cache_list():
 
 
 def _resolve_scopes(scope_name: Optional[str]) -> list:
-    from .login_scopes import SCOPES, DEFAULT_SCOPE
+    """Returns a list of (full_name, resource, LoginScope) - full_name is always the dotted
+    "resource.action" form, even for a bare shorthand like "git" or the implicit default."""
+    from .login_scopes import DEFAULT_SCOPE, UnknownScopeError, all_scopes, resolve_scope
     if scope_name == "all":
-        return list(SCOPES.items())
-    name = scope_name or DEFAULT_SCOPE
-    if name not in SCOPES:
-        print_error(f"Unknown scope '{name}'. Choices: {', '.join(SCOPES)}, all")
+        return all_scopes()
+    try:
+        return [resolve_scope(scope_name or DEFAULT_SCOPE)]
+    except UnknownScopeError as exc:
+        print_error(str(exc))
         sys.exit(1)
-    return [(name, SCOPES[name])]
 
 
 @cli.command()
@@ -322,6 +324,10 @@ def login(realm, keycloak_url, device, scope_name):
         git            git push access to git.itlusions.com - no Personal Access Token
         packages       pip install from git.itlusions.com's package registry - no Personal Access Token
         all            log into every scope, one after another
+
+    Each bare name above is shorthand for that resource's default action ("git" means
+    "git.push", "packages" means "packages.read") - the dotted resource.action form works too
+    and is how a resource with more than one action (none exist yet) would be addressed.
     """
     try:
         keycloak_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
@@ -329,22 +335,22 @@ def login(realm, keycloak_url, device, scope_name):
         scopes = _resolve_scopes(scope_name)
 
         token_responses = {}
-        for name, scope in scopes:
+        for name, resource, scope in scopes:
             print_info(f"Logging in: {scope.description}")
             auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
             token_response = auth.device_login(realm) if device else auth.login(realm)
             if not token_response:
                 print_error(f"Authentication failed for scope '{name}'")
                 sys.exit(1)
-            token_responses[name] = token_response
+            token_responses[resource] = token_response
             print_success(f"Logged in: {scope.description}")
 
-        if any(name == "git" for name, _ in scopes):
+        if any(resource == "git" for _, resource, _ in scopes):
             from .git_credential import FORGEJO_HOST
             print_info(
                 f'Run once: git config --global credential.https://{FORGEJO_HOST}.helper "!itlc git credential"'
             )
-        if any(name == "packages" for name, _ in scopes):
+        if any(resource == "packages" for _, resource, _ in scopes):
             PACKAGE_HOST = "git.itlusions.com"
             try:
                 import itlc_packages_auth  # noqa: F401
@@ -381,7 +387,7 @@ def whoami(scope_name):
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        _, scope = _resolve_scopes(scope_name)[0]
+        _, _, scope = _resolve_scopes(scope_name)[0]
         auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
         context = auth.get_context()
         if not context:
@@ -411,7 +417,7 @@ def logout(scope_name):
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        for name, scope in _resolve_scopes(scope_name):
+        for name, _, scope in _resolve_scopes(scope_name):
             auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
             auth.clear_context()
             print_success(f"Logged out: {scope.description}")
