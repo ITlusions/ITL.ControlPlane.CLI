@@ -6,22 +6,29 @@ name: CLI Publish
 # the hood, composed directly here since there is no single-package equivalent of that
 # reusable workflow yet.
 #
-# The wheel is built exactly once in ci.yml and uploaded as the itlc-wheel artifact - this
-# workflow locates the CI run for this exact commit and downloads that same artifact, same
-# precedent as ITL.BrainCell's publish.yml. No build/compile step here at all: if ci.yml's
-# wheel isn't found, this fails rather than silently building a second, unverified one.
+# The wheel is built exactly once in ci.yml and uploaded as the itlc-wheel artifact. Triggered
+# by workflow_run on "CLI CI" completion (not push) so this can never race ahead of CI - the
+# previous push-triggered version raced CI every single time this session (confirmed live,
+# repeatedly: this job would start and fail/no-op before CI's own run had even finished,
+# needing a manual `gh run rerun` every time). workflow_run also hands this job the exact CI
+# run id directly (github.event.workflow_run.id) - no more cross-run `gh run list --commit`
+# guessing.
+#
+# Explicitly checks the itlc-wheel artifact exists on that run before attempting anything -
+# same "artifact missing -> nothing to publish, not an error to force through" philosophy as
+# _managed-plugins-release.yml's own plan job - rather than letting download-artifact fail
+# with a less clear error.
 #
 # registry/auth-strategy mirror the same WHERE/HOW split _managed-plugins-release.yml and the
 # publish-python-package composite action already use (registry: forgejo|pypi, auth-strategy:
 # pat|oidc-keycloak|oidc-trusted-publishing) - only "internal" (Forgejo) is wired today, but
 # adding "external" (pypi, once specified which mechanism) later is a workflow_dispatch input/
-# default change, not a rewrite: add a second job gated the same way, or widen the defaults
-# below, without touching the download-artifact/find-run steps at all.
+# default change, not a rewrite.
 # ---------------------------------------------------------------------------
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: ["CLI CI"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       registry:
@@ -41,37 +48,37 @@ permissions:
 jobs:
   release:
     name: Release (internal)
-    if: inputs.registry == 'forgejo' || github.event_name == 'push'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     environment: production
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Find CI run for commit ${{ github.sha }}
-        id: find-run
+      - name: Resolve CI run id
+        id: ci-run
+        run: echo "id=${{ github.event.workflow_run.id || github.run_id }}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the expected wheel artifact exists on that CI run
+        id: check-artifact
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RUN_ID=$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow "CLI CI" \
-            --commit "${{ github.sha }}" \
-            --status success \
-            --json databaseId \
-            --jq '.[0].databaseId // empty')
-          if [ -z "$RUN_ID" ]; then
-            echo "No successful 'CLI CI' run found for ${{ github.sha }} - nothing to publish" >&2
+          has_artifact=$(gh api "repos/${{ github.repository }}/actions/runs/${{ steps.ci-run.outputs.id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "itlc-wheel") | .name')
+          if [ -z "$has_artifact" ]; then
+            echo "No itlc-wheel artifact on CI run ${{ steps.ci-run.outputs.id }} - nothing to publish" >&2
             exit 1
           fi
-          echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "CI run found: $RUN_ID"
+          echo "itlc-wheel artifact found on CI run ${{ steps.ci-run.outputs.id }}"
 
       - name: Download wheel artifact from CI
         uses: actions/download-artifact@v4
         with:
           name: itlc-wheel
-          run-id: ${{ steps.find-run.outputs.run-id }}
+          run-id: ${{ steps.ci-run.outputs.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dist/
 
