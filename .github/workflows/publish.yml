@@ -1,36 +1,16 @@
 name: CLI Publish
 
 # ---------------------------------------------------------------------------
-# Publishes to Forgejo via the actions/publish-python-package composite action from
-# ITlusions/ITL.Github - the same mechanism _managed-plugins-release.yml itself calls under
-# the hood, composed directly here since there is no single-package equivalent of that
-# reusable workflow yet.
+# Publishes the wheel ci.yml already built, via ITL.Github's publish-python-package
+# composite action. Triggered by workflow_run on "CLI CI" completion (not push) so this
+# can't race ahead of CI, and gets the exact CI run id directly from the event.
 #
-# The wheel is built exactly once in ci.yml and uploaded as the itlc-wheel artifact. Triggered
-# by workflow_run on "CLI CI" completion (not push) so this can never race ahead of CI - the
-# previous push-triggered version raced CI every single time this session (confirmed live,
-# repeatedly: this job would start and fail/no-op before CI's own run had even finished,
-# needing a manual `gh run rerun` every time). workflow_run also hands this job the exact CI
-# run id directly (github.event.workflow_run.id) - no more cross-run `gh run list --commit`
-# guessing.
+# Publishes every branch, not just main (deliberate policy, no org precedent) - ci.yml
+# already gives non-main builds a PEP 440 dev/local version, so they can't collide with a
+# real release regardless of what this workflow publishes.
 #
-# Explicitly checks the itlc-wheel artifact exists on that run before attempting anything -
-# same "artifact missing -> nothing to publish, not an error to force through" philosophy as
-# _managed-plugins-release.yml's own plan job - rather than letting download-artifact fail
-# with a less clear error.
-#
-# Publishes for every branch (main/develop/feature/**), not just main - deliberate
-# ITL.ControlPlane.CLI-specific policy (no org precedent for this) so any branch's build is
-# actually pip-installable for testing. ci.yml's compute-version job already gave non-main
-# builds a PEP 440 dev/local version (<version>.dev<run>+<branch-slug>.<sha>) baked into the
-# wheel itself, so these can never collide with or be mistaken for a real main release - this
-# workflow doesn't need to know or care which kind of version it's publishing.
-#
-# registry/auth-strategy mirror the same WHERE/HOW split _managed-plugins-release.yml and the
-# publish-python-package composite action already use (registry: forgejo|pypi, auth-strategy:
-# pat|oidc-keycloak|oidc-trusted-publishing) - only "internal" (Forgejo) is wired today, but
-# adding "external" (pypi, once specified which mechanism) later is a workflow_dispatch input/
-# default change, not a rewrite.
+# registry/auth-strategy (forgejo|pypi, pat|oidc-keycloak|oidc-trusted-publishing) mirror
+# the composite action's own split - only "internal" (Forgejo) is wired today.
 # ---------------------------------------------------------------------------
 on:
   workflow_run:
@@ -49,12 +29,7 @@ on:
         type: string
         default: oidc-keycloak
 
-# Same documented GitHub Actions limitation as ci.yml's run-name: only github/inputs/vars
-# contexts are available, not a job's own computed output - so the exact PEP 440 version
-# (only known after downloading and parsing the wheel filename, inside the job below) can't
-# appear here. Commit message included as-is, same accepted cosmetic tradeoff as ci.yml (no
-# truncation function exists in GitHub Actions expressions - a multi-line message renders as
-# a multi-line title).
+# Same run-name constraints as ci.yml (no job output, no truncation function).
 run-name: >-
   CLI Publish - ${{ github.event.workflow_run.head_branch || github.ref_name }} - ${{ github.event.workflow_run.head_commit.message || 'manual dispatch' }} (${{ github.run_id }})
 
@@ -79,10 +54,8 @@ jobs:
 
       - name: Find the wheel artifact on that CI run
         id: find-artifact
-        # The artifact name now carries the version and branch slug (itlc-wheel-<version>-
-        # <branch-slug>) so feature/develop/main's independent builds/publishes can never be
-        # ambiguous with each other - discovered by prefix rather than an exact hardcoded
-        # name, since this workflow doesn't independently recompute ci.yml's version/slug.
+        # Discovered by prefix, not an exact name - this workflow doesn't recompute
+        # ci.yml's version/slug, which the artifact name carries.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -114,9 +87,7 @@ jobs:
 
       - name: Print install instructions to the run summary
         run: |
-          # Parsed from the actual published wheel's own filename, not re-derived - guarantees
-          # this exactly matches what was really uploaded above. Exact command format from
-          # ITL.K8S's docs (7.1.1.1-user-guide.md / 7.1.3.6-pip-install.md).
+          # Parsed from the actual published wheel filename, not re-derived.
           WHEEL=$(ls dist/*.whl | head -1)
           FILENAME=$(basename "$WHEEL")
           NAME=$(echo "$FILENAME" | cut -d- -f1)
