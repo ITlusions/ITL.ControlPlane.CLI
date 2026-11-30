@@ -10,13 +10,23 @@ rename. A bare resource name (`--scope git`) is shorthand for that resource's de
 (`git.push`) and keeps working unchanged - every resource has exactly one action today, so the
 bare form is what every existing command/doc already uses.
 
-This is purely a naming/resolution layer, not a client-consolidation one: each action still
-needs its own Keycloak client + Forgejo Authorized Integration, because an Authorized
-Integration is a fixed (client azp -> Forgejo identity + scope) mapping - one client's token
-carries the same claims on every request, so it cannot serve two different Forgejo identities
-or scopes depending on what the caller asked for. Grouping actions under a resource here is
-about discoverability (`git.push` reads better than an undocumented flat `git`), not about
-needing fewer Keycloak clients - adding `git.pull` later would still mean a second client.
+This is currently a naming/resolution layer only, not yet a client-consolidation one: today
+each action still gets its own Keycloak client + Forgejo Authorized Integration, keyed on a
+fixed `claim-eq azp=<client_id>` match - one client's token carries the same claims on every
+request under the *current* setup, so it can't yet serve two different Forgejo identities or
+scopes depending on what the caller asked for. Grouping actions under a resource here is about
+discoverability (`git.push` reads better than an undocumented flat `git`), not (yet) about
+needing fewer Keycloak clients.
+
+That said, real client consolidation IS possible and has been live-verified (see
+`ITL.Forgejo`'s `docs/1-ci-integrations/1.2-security.md`, "`--claim-eq` is generic"): Forgejo's
+`--claim-eq` accepts any claim name, not just `azp`, so one Keycloak client with N optional
+client-scopes (each adding its own custom claim via a protocol mapper, requested with
+`&scope=<name>` at token time) can back N Authorized Integrations instead of needing N
+clients. `resolve_client_id()`/`RESOURCE_CLIENTS` below would need to grow a per-action
+"which optional scope to request" field to adopt this - not done yet, since it also means this
+module's auth flow would need to pass that scope through to the token request, which it
+doesn't do today.
 
 The resource -> Keycloak client_id mapping itself lives in `itl_controlplane_sdk.auth`
 (`RESOURCE_CLIENTS`) - pure data, no CLI dependencies - so anything other than `itlc` can look
