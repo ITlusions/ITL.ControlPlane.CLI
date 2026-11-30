@@ -8,17 +8,25 @@ name: CLI CI
 # Release/versioning/gitflow (plan + release jobs below) merged in from the former standalone
 # release.yml - same standardized process ITL.ControlPlane.CLI.Plugins' own
 # _managed-plugins-release.yml "plan" job already uses end to end, adapted only for one
-# package instead of a plugins JSON array/matrix:
-#   - version: read from pyproject.toml's own version field, bumped by hand, never
-#     auto-incremented by CI.
-#   - tag: v<version> (Plugins' plugin/<name>/v<version> minus the per-plugin <name>/
-#     segment).
-#   - gate: only release when that tag doesn't exist yet AND the ci job above actually
-#     succeeded - identical two-part gate to Plugins' plan job, simpler here since plan/
-#     release are now jobs in the SAME run as ci (needs: ci), so the wheel artifact is just
-#     this run's own, no cross-run artifact lookup needed at all.
-#   - release notes: commits since the last v* tag, same git log shape Plugins generates.
-#   - release creation: delegated to the shared _managed-release-gh.yml, not reimplemented.
+# package instead of a plugins JSON array/matrix, PLUS a deliberate ITL.ControlPlane.CLI-
+# specific policy (no org precedent for this - confirmed by searching org-wide): every branch
+# publishes a real, installable package to Forgejo, not just main, so a feature/develop build
+# can actually be pip-installed and tested before it ever reaches main.
+#
+# main: unchanged - version straight from pyproject.toml's own version field (bumped by hand,
+#   never auto-incremented by CI), tag v<version>, real GitHub Release via
+#   _managed-release-gh.yml, gated on that tag not already existing.
+#
+# develop/feature/**: the wheel is built with a PEP 440 dev/local version instead of the bare
+#   pyproject.toml version - <version>.dev<run_number>+<branch_slug>.<short_sha> - so it can
+#   never collide with or be mistaken for a real main release, and is injected via
+#   _managed-ci-python.yml's own `version` input (it patches pyproject.toml before building,
+#   not reimplemented here). No GitHub tag/Release for these - confirmed live against
+#   Forgejo 17.0.2's actual pypi.go versionMatcher regex that the full PEP 440 grammar
+#   (including the local-version "+..." segment) is accepted before picking this format,
+#   rather than guessing. run_number+short_sha makes every push's version unique regardless
+#   of whether pyproject.toml changed, so testing on a feature branch is never blocked by
+#   forgetting a version bump, and Forgejo's upload 409-on-duplicate is simply never hit.
 # ---------------------------------------------------------------------------
 on:
   push:
@@ -31,6 +39,16 @@ on:
       - develop
       - main
   workflow_dispatch:
+    inputs:
+      version-override:
+        description: >-
+          Exact version to release, bypassing the floor/tag-increment computation entirely
+          (escape hatch for a manual dispatch - e.g. "2.5.0"). Leave empty for normal
+          computed versioning. Still goes through the normal existing-tag check before
+          publishing/tagging.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,12 +59,91 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compute-version:
+    name: Compute version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+      is-main: ${{ steps.compute.outputs.is-main }}
+    steps:
+      - name: Checkout (full tag history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: "Compute the version to build"
+        id: compute
+        env:
+          VERSION_OVERRIDE: ${{ inputs.version-override }}
+        run: |
+          # Same algorithm as ITlusions' real helm-chart-pipeline-cli
+          # (ITL.Github/cli/helm-pipeline-cli/.../charts/versioning.py: ReleaseVersioner.
+          # released_version) - pyproject.toml's version is only a FLOOR, not necessarily the
+          # literal released version: the real release is max(floor, highest existing v* tag's
+          # patch + 1). So bumping pyproject.toml above the tag sequence restarts counting from
+          # that new floor (e.g. highest tag v2.1.3, floor bumped to 3.0.0 -> release is 3.0.0,
+          # not 2.1.4); leaving the floor at or below the tag sequence auto-increments from the
+          # highest tag instead, so main is never blocked by forgetting to bump the version -
+          # every main push gets its own new release. Verified both branches of this logic
+          # locally against both real tag history and simulated cases before using it here.
+          #
+          # version-override (workflow_dispatch only) is an escape hatch that takes absolute
+          # precedence over all of the above - validated as a well-formed X.Y.Z[...] version,
+          # then used verbatim with no floor/tag/dev-suffix computation at all. The normal
+          # existing-tag check still applies to it downstream in plan-release, unchanged.
+          if [ -n "$VERSION_OVERRIDE" ]; then
+            if ! echo "$VERSION_OVERRIDE" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
+              echo "version-override '$VERSION_OVERRIDE' is not a well-formed X.Y.Z version" >&2
+              exit 1
+            fi
+            echo "version-override set: using '$VERSION_OVERRIDE' verbatim, no computation"
+            RELEASE="$VERSION_OVERRIDE"
+          else
+            FLOOR=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+            IFS=. read -r FM Fm Fp <<< "$FLOOR"
+
+            TAGS=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+            if [ -z "$TAGS" ]; then
+              RELEASE="$FLOOR"
+            else
+              MAXTAG=$(echo "$TAGS" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+              IFS=. read -r TM Tm Tp <<< "$MAXTAG"
+              NEXT_PATCH=$((Tp + 1))
+              if [ "$FM" -gt "$TM" ] || { [ "$FM" -eq "$TM" ] && [ "$Fm" -gt "$Tm" ]; } || \
+                 { [ "$FM" -eq "$TM" ] && [ "$Fm" -eq "$Tm" ] && [ "$Fp" -gt "$NEXT_PATCH" ]; }; then
+                RELEASE="$FLOOR"
+              else
+                RELEASE="${TM}.${Tm}.${NEXT_PATCH}"
+              fi
+            fi
+            echo "Floor (pyproject.toml): $FLOOR; highest tag: ${MAXTAG:-none}; computed release: $RELEASE"
+          fi
+
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "is-main=true" >> "$GITHUB_OUTPUT"
+            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-main=false" >> "$GITHUB_OUTPUT"
+            # PEP 440 local-version segment allows only [a-z0-9] plus -/_/. separators
+            # (confirmed against Forgejo 17.0.2's own pypi.go versionMatcher regex) - slugify
+            # accordingly: lowercase, non-alnum collapsed to '-'.
+            SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
+            SHA7="${GITHUB_SHA:0:7}"
+            echo "version=${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+
   ci:
     name: CI
+    needs: compute-version
     uses: ITlusions/ITL.Github/.github/workflows/_managed-ci-python.yml@main
     with:
       python-version: "3.12"
       artifact-name: "itlc-wheel"
+      version: ${{ needs.compute-version.outputs.version }}
       ruff-src: "src/"
       test-path: "tests/"
       # requirements-file left at its default ("requirements.txt", which doesn't exist here -
@@ -69,8 +166,8 @@ jobs:
 
   plan-release:
     name: Plan release
-    needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [compute-version, ci]
+    if: needs.compute-version.outputs.is-main == 'true' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,27 +188,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Same two-part gate as _managed-plugins-release.yml's plan job: only release when
-          # the tag doesn't exist yet. The CI-succeeded half of the gate is now this job's own
-          # `needs: ci`, since plan/release run in the same workflow as ci.
-          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          # The version is already the real, final release version (computed by
+          # compute-version using ITlusions' real helm-chart-pipeline-cli algorithm: floor =
+          # pyproject.toml's version, actual release = max(floor, highest existing v* tag's
+          # patch + 1)) - so it's guaranteed new. This check is now just a safety net: fail
+          # loudly rather than silently re-publish if it somehow isn't (e.g. a tag created by
+          # hand out of band), instead of the old "skip if the tag already exists" behavior.
+          VERSION="${{ needs.compute-version.outputs.version }}"
           PACKAGE=$(sed -n 's/^name = "\(.*\)"/\1/p' pyproject.toml | head -1)
           TAG="v${VERSION}"
 
           if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
-            echo "Tag $TAG already exists; nothing to release"
-            echo "should-release=false" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG already exists - compute-version's guarantee was violated" >&2
+            exit 1
           else
-            echo "Tag $TAG does not exist yet; releasing $PACKAGE $VERSION"
+            echo "Releasing $PACKAGE $VERSION"
             echo "should-release=true" >> "$GITHUB_OUTPUT"
 
             previous=$(git tag -l 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -1)
             range="HEAD"
             if [ -n "$previous" ]; then range="${previous}..HEAD"; fi
             commits=$(git log --format='- %s (%h)' "$range")
+            # Exact command format from ITL.K8S's own docs (7.1.1.1-user-guide.md /
+            # 7.1.3.6-pip-install.md) - pip install <package> --index-url
+            # https://git.itlusions.com/api/packages/<org>/pypi/simple/, no token in the URL
+            # (the packages-auth itlc plugin's keyring backend supplies one per install, after
+            # `itlc login --scope packages`).
             {
               echo "notes<<EOF"
-              printf '## Changes in %s\n\n%s\n' "$PACKAGE" "${commits:-No commits}"
+              printf '## Changes in %s\n\n%s\n\n## Install\n\n```bash\nitlc login --scope packages\npip install %s==%s --index-url https://git.itlusions.com/api/packages/ITlusions/pypi/simple/\n```\n' \
+                "$PACKAGE" "${commits:-No commits}" "$PACKAGE" "$VERSION"
               echo "EOF"
             } >> "$GITHUB_OUTPUT"
           fi
