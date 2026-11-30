@@ -58,21 +58,54 @@ jobs:
       version: ${{ steps.compute.outputs.version }}
       is-main: ${{ steps.compute.outputs.is-main }}
     steps:
-      - name: "Compute the version to build (main: pyproject.toml as-is, else: dev/local build)"
+      - name: Checkout (full tag history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: "Compute the version to build"
         id: compute
         run: |
+          # Same algorithm as ITlusions' real helm-chart-pipeline-cli
+          # (ITL.Github/cli/helm-pipeline-cli/.../charts/versioning.py: ReleaseVersioner.
+          # released_version) - pyproject.toml's version is only a FLOOR, not necessarily the
+          # literal released version: the real release is max(floor, highest existing v* tag's
+          # patch + 1). So bumping pyproject.toml above the tag sequence restarts counting from
+          # that new floor (e.g. highest tag v2.1.3, floor bumped to 3.0.0 -> release is 3.0.0,
+          # not 2.1.4); leaving the floor at or below the tag sequence auto-increments from the
+          # highest tag instead, so main is never blocked by forgetting to bump the version -
+          # every main push gets its own new release. Verified both branches of this logic
+          # locally against both real tag history and simulated cases before using it here.
+          FLOOR=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          IFS=. read -r FM Fm Fp <<< "$FLOOR"
+
+          TAGS=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          if [ -z "$TAGS" ]; then
+            RELEASE="$FLOOR"
+          else
+            MAXTAG=$(echo "$TAGS" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+            IFS=. read -r TM Tm Tp <<< "$MAXTAG"
+            NEXT_PATCH=$((Tp + 1))
+            if [ "$FM" -gt "$TM" ] || { [ "$FM" -eq "$TM" ] && [ "$Fm" -gt "$Tm" ]; } || \
+               { [ "$FM" -eq "$TM" ] && [ "$Fm" -eq "$Tm" ] && [ "$Fp" -gt "$NEXT_PATCH" ]; }; then
+              RELEASE="$FLOOR"
+            else
+              RELEASE="${TM}.${Tm}.${NEXT_PATCH}"
+            fi
+          fi
+          echo "Floor (pyproject.toml): $FLOOR; highest tag: ${MAXTAG:-none}; computed release: $RELEASE"
+
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             echo "is-main=true" >> "$GITHUB_OUTPUT"
-            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
           else
             echo "is-main=false" >> "$GITHUB_OUTPUT"
-            BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
             # PEP 440 local-version segment allows only [a-z0-9] plus -/_/. separators
             # (confirmed against Forgejo 17.0.2's own pypi.go versionMatcher regex) - slugify
             # accordingly: lowercase, non-alnum collapsed to '-'.
             SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
             SHA7="${GITHUB_SHA:0:7}"
-            echo "version=${BASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}" >> "$GITHUB_OUTPUT"
+            echo "version=${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}" >> "$GITHUB_OUTPUT"
           fi
         env:
           GITHUB_SHA: ${{ github.sha }}
@@ -129,18 +162,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Same two-part gate as _managed-plugins-release.yml's plan job: only release when
-          # the tag doesn't exist yet. The CI-succeeded half of the gate is now this job's own
-          # `needs: ci`, since plan/release run in the same workflow as ci.
-          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          # The version is already the real, final release version (computed by
+          # compute-version using ITlusions' real helm-chart-pipeline-cli algorithm: floor =
+          # pyproject.toml's version, actual release = max(floor, highest existing v* tag's
+          # patch + 1)) - so it's guaranteed new. This check is now just a safety net: fail
+          # loudly rather than silently re-publish if it somehow isn't (e.g. a tag created by
+          # hand out of band), instead of the old "skip if the tag already exists" behavior.
+          VERSION="${{ needs.compute-version.outputs.version }}"
           PACKAGE=$(sed -n 's/^name = "\(.*\)"/\1/p' pyproject.toml | head -1)
           TAG="v${VERSION}"
 
           if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
-            echo "Tag $TAG already exists; nothing to release"
-            echo "should-release=false" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG already exists - compute-version's guarantee was violated" >&2
+            exit 1
           else
-            echo "Tag $TAG does not exist yet; releasing $PACKAGE $VERSION"
+            echo "Releasing $PACKAGE $VERSION"
             echo "should-release=true" >> "$GITHUB_OUTPUT"
 
             previous=$(git tag -l 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -1)
