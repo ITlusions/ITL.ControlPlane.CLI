@@ -90,7 +90,9 @@ class InteractiveAuth:
     def _generate_pkce_pair(self) -> tuple:
         """Generate PKCE code verifier and challenge"""
         # Code verifier: 43-128 character random string
-        code_verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('utf-8').rstrip('=')
+        code_verifier = (
+            base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('utf-8').rstrip('=')
+        )
         
         # Code challenge: base64url(sha256(code_verifier))
         challenge_bytes = hashlib.sha256(code_verifier.encode('utf-8')).digest()
@@ -368,9 +370,6 @@ class InteractiveAuth:
         try:
             url = keycloak_url or self.keycloak_url
             
-            # Try the realms endpoint (may require admin access on some Keycloak versions)
-            realms_url = f"{url}/admin/realms"
-            
             # First, try to get master realm's well-known config to verify server is accessible
             well_known_url = f"{url}/realms/master/.well-known/openid-configuration"
             
@@ -385,7 +384,9 @@ class InteractiveAuth:
             
             # Try to discover realms by attempting to access their well-known configs
             # Common realm names to try
-            potential_realms = ['master', 'itlusions', 'itldev', 'production', 'staging', 'development']
+            potential_realms = [
+                'master', 'itlusions', 'itldev', 'production', 'staging', 'development'
+            ]
             
             discovered_realms = []
             

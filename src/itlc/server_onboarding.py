@@ -22,7 +22,9 @@ class ServerOnboardingClient:
         if token:
             self.session.headers.update({'Authorization': f'Bearer {token}'})
     
-    def generate_setup_token(self, cluster_name: str, environment: str = 'development') -> Optional[str]:
+    def generate_setup_token(
+        self, cluster_name: str, environment: str = 'development'
+    ) -> Optional[str]:
         """Generate a setup token for cluster registration"""
         try:
             response = self.session.post(
@@ -54,7 +56,9 @@ class ServerOnboardingClient:
         except Exception:
             return False
     
-    def register_cluster(self, cluster_name: str, token: str, environment: str = 'development') -> bool:
+    def register_cluster(
+        self, cluster_name: str, token: str, environment: str = 'development'
+    ) -> bool:
         """Register cluster with setup token"""
         try:
             response = self.session.post(
@@ -108,7 +112,10 @@ def display_setup_instructions(location: str, token: str, cluster_name: str) -> 
         click_echo("Run these commands on your remote server setup:")
         click_echo("  1. scp ~/.kube/config user@remote-server:~/kubeconfig")
         click_echo("  2. ssh user@remote-server")
-        click_echo(f"  3. kubectl --kubeconfig=~/kubeconfig --context={cluster_name} apply -f https://auth.itlusions.com/setup --token={token}\n")
+        click_echo(
+            f"  3. kubectl --kubeconfig=~/kubeconfig --context={cluster_name} apply "
+            f"-f https://auth.itlusions.com/setup --token={token}\n"
+        )
     
     elif location == 'terraform':
         click_echo("Add this to your Terraform configuration:")

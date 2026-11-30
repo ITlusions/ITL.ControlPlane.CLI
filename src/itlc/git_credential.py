@@ -25,7 +25,9 @@ _, _, _SCOPE = resolve_scope("git.push")
 
 
 def _auth(keycloak_url: str, realm: str) -> InteractiveAuth:
-    return InteractiveAuth(keycloak_url, realm, client_id=_SCOPE.client_id, context_file=_SCOPE.context_file)
+    return InteractiveAuth(
+        keycloak_url, realm, client_id=_SCOPE.client_id, context_file=_SCOPE.context_file
+    )
 
 
 def status(keycloak_url: str, realm: str) -> Optional[dict]:

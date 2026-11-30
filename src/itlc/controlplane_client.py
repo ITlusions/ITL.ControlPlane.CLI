@@ -13,7 +13,8 @@ from typing import Any, Dict, Optional
 import requests
 
 # Well-known tenant GUID for the default "ITL" system tenant
-# This is used for global/tenant-scoped resources (tenants, locations, management groups, subscriptions)
+# This is used for global/tenant-scoped resources (tenants, locations, management groups,
+# subscriptions)
 SYSTEM_TENANT_GUID = "00000000-0000-0000-0000-000000000001"
 
 
@@ -74,7 +75,9 @@ class ControlPlaneClient:
     def get_openapi_spec(self) -> Optional[Dict]:
         """Get OpenAPI specification"""
         try:
-            response = requests.get(f"{self.base_url}/openapi.json", headers=self.headers, timeout=10)
+            response = requests.get(
+                f"{self.base_url}/openapi.json", headers=self.headers, timeout=10
+            )
             if response.status_code == 200:
                 return response.json()
             return None
@@ -788,7 +791,9 @@ class ControlPlaneClient:
     
     # ==================== DEPLOYMENTS ====================
     
-    def list_deployments(self, subscription_id: str = None, resource_group: str = None) -> Optional[Dict]:
+    def list_deployments(
+        self, subscription_id: str = None, resource_group: str = None
+    ) -> Optional[Dict]:
         """List deployments"""
         try:
             url = f"{self.base_url}/deployments"
@@ -849,7 +854,9 @@ class ControlPlaneClient:
             print(f"Error: {e}")
             return None
     
-    def get_deployment(self, deployment_name: str, subscription_id: str = None, resource_group: str = None) -> Optional[Dict]:
+    def get_deployment(
+        self, deployment_name: str, subscription_id: str = None, resource_group: str = None
+    ) -> Optional[Dict]:
         """Get specific deployment"""
         try:
             url = f"{self.base_url}/deployments/{deployment_name}"
@@ -876,7 +883,9 @@ class ControlPlaneClient:
             print(f"Error: {e}")
             return None
     
-    def delete_deployment(self, deployment_name: str, subscription_id: str = None, resource_group: str = None) -> bool:
+    def delete_deployment(
+        self, deployment_name: str, subscription_id: str = None, resource_group: str = None
+    ) -> bool:
         """Delete deployment"""
         try:
             url = f"{self.base_url}/deployments/{deployment_name}"

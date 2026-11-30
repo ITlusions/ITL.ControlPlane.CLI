@@ -59,20 +59,26 @@ _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
         },
         "pull": {
             "context_file": CONTEXT_DIR / "git-pull-context.json",
-            "description": "git clone/pull (read-only) access to git.itlusions.com (no Personal Access Token)",
+            "description": (
+                "git clone/pull (read-only) access to git.itlusions.com (no Personal Access Token)"
+            ),
         },
     },
     "packages": {
         "read": {
             "context_file": CONTEXT_DIR / "packages-context.json",
-            "description": "pip install / docker pull / helm pull access to git.itlusions.com's package "
-            "registry (no Personal Access Token) - install the 'packages-auth' itlc plugin so pip "
-            "picks this up automatically",
+            "description": (
+                "pip install / docker pull / helm pull access to git.itlusions.com's package "
+                "registry (no Personal Access Token) - install the 'packages-auth' itlc plugin "
+                "so pip picks this up automatically"
+            ),
         },
         "write": {
             "context_file": CONTEXT_DIR / "packages-write-context.json",
-            "description": "pypi publish / docker push / helm push access to git.itlusions.com's package "
-            "registry (no Personal Access Token)",
+            "description": (
+                "pypi publish / docker push / helm push access to git.itlusions.com's package "
+                "registry (no Personal Access Token)"
+            ),
         },
     },
 }
@@ -86,7 +92,9 @@ class UnknownScopeError(ValueError):
 
 def _login_action(resource_name: str, action: Action) -> LoginAction:
     fields = _CLI_FIELDS[resource_name][action.name]
-    return LoginAction(action=action, context_file=fields["context_file"], description=fields["description"])
+    return LoginAction(
+        action=action, context_file=fields["context_file"], description=fields["description"]
+    )
 
 
 def resolve_scope(name: str) -> Tuple[str, str, LoginAction]:
@@ -130,7 +138,9 @@ def get_cached_access_token(keycloak_url: str, realm: str, scope: LoginAction) -
     """
     from .interactive_auth import InteractiveAuth
 
-    auth = InteractiveAuth(keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file)
+    auth = InteractiveAuth(
+        keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file
+    )
     context = auth.get_context()
     if not context or not context.get("access_token"):
         return None

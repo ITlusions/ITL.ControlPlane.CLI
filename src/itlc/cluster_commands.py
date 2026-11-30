@@ -185,7 +185,8 @@ def cluster_validate():
             print_error(f"Found {len(conflicts)} naming conflict(s):")
             for name in conflicts:
                 click.echo(f"  ✗ {name} (conflicts with OIDC context)")
-            print_info(f"\nReserved context names: {', '.join(sorted(clusters_mgr.reserved_contexts))}")
+            reserved = ', '.join(sorted(clusters_mgr.reserved_contexts))
+            print_info(f"\nReserved context names: {reserved}")
             sys.exit(1)
         else:
             print_success(f"All {len(clusters)} cluster(s) have valid names")

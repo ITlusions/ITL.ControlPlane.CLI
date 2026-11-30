@@ -2,7 +2,8 @@
 """
 Kubernetes Credential Exec Plugin for OIDC Authentication
 
-This module implements the Kubernetes credential exec protocol (client.authentication.k8s.io/v1beta1)
+This module implements the Kubernetes credential exec protocol
+(client.authentication.k8s.io/v1beta1)
 to provide OIDC tokens for kubectl authentication without requiring the kubelogin binary.
 
 Usage in kubeconfig:
@@ -124,7 +125,7 @@ def load_cached_token():
             expiry = token_data['expiry']
             if time.time() < expiry - 300:  # 5 minute buffer
                 return token_data
-    except:
+    except Exception:
         pass
     
     return None
@@ -138,7 +139,7 @@ def save_token_cache(token_data):
         with open(cache_path, 'w') as f:
             json.dump(token_data, f)
         cache_path.chmod(0o600)  # Secure permissions
-    except:
+    except Exception:
         pass  # Fail silently if we can't cache
 
 
@@ -170,7 +171,10 @@ def get_oidc_token():
             'code_challenge_method': 'S256'
         }
         
-        auth_url = f"{OIDCConfig.ISSUER_URL}/protocol/openid-connect/auth?{urllib.parse.urlencode(auth_params)}"
+        auth_url = (
+            f"{OIDCConfig.ISSUER_URL}/protocol/openid-connect/auth?"
+            f"{urllib.parse.urlencode(auth_params)}"
+        )
         
         # Open browser for authentication
         print("🔐 Opening browser for authentication...", file=sys.stderr)

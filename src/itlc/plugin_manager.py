@@ -78,7 +78,12 @@ def list_available(index_source: str) -> list:
     """Returns [(name, version, installed, description), ...] for every plugin in the index."""
     index = load_index(index_source)
     return [
-        (entry["name"], entry.get("version", "?"), is_installed(entry["distribution"]), entry.get("description", ""))
+        (
+            entry["name"],
+            entry.get("version", "?"),
+            is_installed(entry["distribution"]),
+            entry.get("description", ""),
+        )
         for entry in index["plugins"]
     ]
 
@@ -97,7 +102,8 @@ class GitSource(PluginSource):
         self.ref = ref
 
     def requirement(self, index: PluginIndex, entry: PluginEntry) -> tuple[str, list[str]]:
-        return f"{entry['distribution']} @ git+{index['repository']}@{self.ref}#subdirectory={entry['path']}", []
+        url = f"git+{index['repository']}@{self.ref}#subdirectory={entry['path']}"
+        return f"{entry['distribution']} @ {url}", []
 
 
 class RegistrySource(PluginSource):
@@ -113,7 +119,10 @@ class RegistrySource(PluginSource):
 
 
 def _pip_install(arguments: list) -> int:
-    has_pip = subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True, check=False).returncode == 0
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "--version"], capture_output=True, check=False
+    )
+    has_pip = result.returncode == 0
     if has_pip:
         command = [sys.executable, "-m", "pip", "install", *arguments]
     elif shutil.which("uv"):
@@ -139,6 +148,9 @@ def load_installed_plugins(cli_group) -> None:
         try:
             command = ep.load()
         except Exception as exc:  # noqa: BLE001 - a broken plugin must not break the whole CLI
-            print(f"Warning: plugin '{ep.name}' failed to load ({exc}) - run 'itlc plugins list'", file=sys.stderr)
+            print(
+                f"Warning: plugin '{ep.name}' failed to load ({exc}) - run 'itlc plugins list'",
+                file=sys.stderr,
+            )
             continue
         cli_group.add_command(command, name=ep.name)

@@ -161,7 +161,7 @@ users:
                 version = version_info.get("clientVersion", {}).get("gitVersion", "unknown")
                 print(f"{Colors.GREEN}✅ kubectl found (version: {version}){Colors.END}")
                 return True
-            except:
+            except Exception:
                 print(f"{Colors.GREEN}✅ kubectl found{Colors.END}")
                 return True
         else:
@@ -353,7 +353,7 @@ users:
                     self.run_command(f"sudo chmod +x {kubectl_path}")
                     print(f"{Colors.GREEN}✅ kubectl installed to {kubectl_path}{Colors.END}")
                     return True
-            except:
+            except Exception:
                 pass
             
             # Fallback to user directory

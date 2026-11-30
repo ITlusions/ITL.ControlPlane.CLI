@@ -68,7 +68,9 @@ class KeycloakClient:
             Introspection result or None
         """
         try:
-            introspect_url = f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect/token/introspect"
+            introspect_url = (
+                f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect/token/introspect"
+            )
             
             response = requests.post(
                 introspect_url,
