@@ -54,10 +54,15 @@ on:
 # GitHub Actions limitation, confirmed: there is no way to reference a job's own computed
 # output here, since run-name is evaluated once, before any job runs). The real PEP 440
 # version is computed inside the compute-version job below, so it genuinely cannot appear
-# here - this is the closest available substitute: branch (+ the real version when a manual
-# dispatch explicitly set version-override) and the triggering commit message/PR title.
+# here - this is the closest available substitute: branch, plus the real version when a
+# manual dispatch explicitly set version-override.
+#
+# Deliberately NOT including the raw commit message here - confirmed live
+# (run 46535152370) that GitHub Actions expressions have no string-splitting/truncation
+# function, so a multi-line commit message (the norm in this repo) is embedded in full,
+# producing a multi-paragraph run title. Reverted rather than ship a visibly broken title.
 run-name: >-
-  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }} - ${{ github.event.head_commit.message || github.event.pull_request.title || 'manual dispatch' }}
+  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }}
 
 permissions:
   contents: read
