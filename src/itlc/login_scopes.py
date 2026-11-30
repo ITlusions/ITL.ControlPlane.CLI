@@ -77,12 +77,22 @@ _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
             "context_file": CONTEXT_DIR / "git-context.json",
             "description": "git push access to git.itlusions.com (no Personal Access Token)",
         },
+        "pull": {
+            "context_file": CONTEXT_DIR / "git-pull-context.json",
+            "description": "git clone/pull (read-only) access to git.itlusions.com (no Personal Access Token)",
+        },
     },
     "packages": {
         "read": {
             "context_file": CONTEXT_DIR / "packages-context.json",
-            "description": "pip install access to git.itlusions.com's package registry (no Personal Access Token) - "
-            "install the 'packages-auth' itlc plugin so pip picks this up automatically",
+            "description": "pip install / docker pull / helm pull access to git.itlusions.com's package "
+            "registry (no Personal Access Token) - install the 'packages-auth' itlc plugin so pip "
+            "picks this up automatically",
+        },
+        "write": {
+            "context_file": CONTEXT_DIR / "packages-write-context.json",
+            "description": "pypi publish / docker push / helm push access to git.itlusions.com's package "
+            "registry (no Personal Access Token)",
         },
     },
 }
