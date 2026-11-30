@@ -131,19 +131,28 @@ jobs:
           # separators (confirmed against Forgejo 17.0.2's own pypi.go versionMatcher regex) -
           # slugify accordingly: lowercase, non-alnum (including the "/" in feature/<name>)
           # collapsed to '-'.
+          # Truncated to 20 chars for the artifact name specifically (confirmed live the
+          # untruncated, doubled-up form was unwieldy) - the full branch name only needs to
+          # stay unique/readable here, not round-trip losslessly; the real published PyPI
+          # version string (below) is unaffected and keeps the full, untruncated slug.
           SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
+          SHORT_SLUG="${SLUG:0:20}"
+          BASE_RELEASE="$RELEASE"
 
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             echo "is-main=true" >> "$GITHUB_OUTPUT"
             echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
+            echo "artifact-name=itlc-wheel-${RELEASE}-main" >> "$GITHUB_OUTPUT"
           else
             echo "is-main=false" >> "$GITHUB_OUTPUT"
             SHA7="${GITHUB_SHA:0:7}"
             RELEASE="${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}"
             echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
+            # Short form for the artifact name only: base.devRUN-shortslug-sha7 (no '+' local
+            # segment, no full branch name) - run number + sha already guarantee uniqueness,
+            # the branch slug is just for readability in the artifact list.
+            echo "artifact-name=itlc-wheel-${BASE_RELEASE}.dev${{ github.run_number }}-${SHORT_SLUG}-${SHA7}" >> "$GITHUB_OUTPUT"
           fi
-          ARTIFACT_SAFE_VERSION=$(echo "$RELEASE" | tr '+' '-')
-          echo "artifact-name=itlc-wheel-${ARTIFACT_SAFE_VERSION}-${SLUG}" >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
