@@ -156,7 +156,7 @@ jobs:
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             echo "is-main=true" >> "$GITHUB_OUTPUT"
             echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
-            echo "artifact-name=itlc-wheel-${RELEASE}-main" >> "$GITHUB_OUTPUT"
+            echo "artifact-name=itlc-wheel-${RELEASE}" >> "$GITHUB_OUTPUT"
           else
             echo "is-main=false" >> "$GITHUB_OUTPUT"
             SHA7="${GITHUB_SHA:0:7}"
