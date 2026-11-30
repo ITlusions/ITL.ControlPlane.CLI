@@ -19,6 +19,13 @@ name: CLI Publish
 # _managed-plugins-release.yml's own plan job - rather than letting download-artifact fail
 # with a less clear error.
 #
+# Publishes for every branch (main/develop/feature/**), not just main - deliberate
+# ITL.ControlPlane.CLI-specific policy (no org precedent for this) so any branch's build is
+# actually pip-installable for testing. ci.yml's compute-version job already gave non-main
+# builds a PEP 440 dev/local version (<version>.dev<run>+<branch-slug>.<sha>) baked into the
+# wheel itself, so these can never collide with or be mistaken for a real main release - this
+# workflow doesn't need to know or care which kind of version it's publishing.
+#
 # registry/auth-strategy mirror the same WHERE/HOW split _managed-plugins-release.yml and the
 # publish-python-package composite action already use (registry: forgejo|pypi, auth-strategy:
 # pat|oidc-keycloak|oidc-trusted-publishing) - only "internal" (Forgejo) is wired today, but
@@ -50,7 +57,7 @@ jobs:
     name: Release (internal)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
     permissions:
