@@ -49,6 +49,13 @@ on:
         type: string
         default: oidc-keycloak
 
+# Same documented GitHub Actions limitation as ci.yml's run-name: only github/inputs/vars
+# contexts are available, not a job's own computed output - so the exact PEP 440 version
+# (only known after downloading and parsing the wheel filename, inside the job below) can't
+# appear here. Branch + head sha from the triggering CI run (already in the github context at
+# trigger time) is the closest available substitute.
+run-name: "CLI Publish - ${{ github.event.workflow_run.head_branch || github.ref_name }}"
+
 permissions:
   contents: read
 

@@ -50,6 +50,15 @@ on:
         type: string
         default: ""
 
+# run-name can only use the github/inputs/vars contexts (not needs/job outputs - documented
+# GitHub Actions limitation, confirmed: there is no way to reference a job's own computed
+# output here, since run-name is evaluated once, before any job runs). The real PEP 440
+# version is computed inside the compute-version job below, so it genuinely cannot appear
+# here - this is the closest available substitute: branch + short sha, and the real version
+# when a manual dispatch explicitly set version-override.
+run-name: >-
+  CLI CI - ${{ github.ref_name }}${{ inputs.version-override && format(' (override {0})', inputs.version-override) || '' }}
+
 permissions:
   contents: read
   id-token: write
