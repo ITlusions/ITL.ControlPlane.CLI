@@ -2,11 +2,11 @@
 Token Cache Manager
 Azure-style token caching for Keycloak tokens
 """
-import json
 import hashlib
-from pathlib import Path
+import json
 from datetime import datetime, timedelta
-from typing import Optional, Dict
+from pathlib import Path
+from typing import Dict, Optional
 
 
 class TokenCache:

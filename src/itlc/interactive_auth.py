@@ -2,19 +2,20 @@
 Interactive Authentication Module
 Azure CLI-style browser-based login with PKCE flow
 """
-import hashlib
 import base64
-import secrets
-import webbrowser
+import hashlib
 import json
 import os
-import requests
-from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs, urlencode
-from pathlib import Path
-from typing import Optional, Dict, List
+import secrets
 import threading
 import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import requests
 
 
 class CallbackHandler(BaseHTTPRequestHandler):
@@ -142,9 +143,9 @@ class InteractiveAuth:
         server_thread.start()
         
         # Open browser
-        print(f"[*] Opening browser for authentication...")
+        print("[*] Opening browser for authentication...")
         print(f"[*] Listening on http://localhost:{self.callback_port}")
-        print(f"\n    If browser doesn't open, visit:")
+        print("\n    If browser doesn't open, visit:")
         print(f"    {auth_url}\n")
         
         webbrowser.open(auth_url)

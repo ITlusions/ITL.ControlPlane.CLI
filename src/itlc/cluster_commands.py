@@ -1,8 +1,10 @@
 """
 Cluster management commands for ITL CLI
 """
-import click
 import sys
+
+import click
+
 from .clusters import ClustersManager
 
 
@@ -63,7 +65,7 @@ def cluster_list():
         if not clusters:
             print_info("No registered clusters yet")
             print_info("Register your first cluster with:")
-            click.echo(f"  itlc cluster add --name my-cluster --server https://api.example.com:6443")
+            click.echo("  itlc cluster add --name my-cluster --server https://api.example.com:6443")
             return
         
         print_info(f"Registered Clusters ({len(clusters)}):")
@@ -111,7 +113,7 @@ def cluster_add(name: str, server: str, environment: str, location: str):
         if name in clusters_mgr.reserved_contexts:
             print_error(f"Cluster name '{name}' conflicts with reserved OIDC context names")
             print_error(f"Reserved names: {', '.join(sorted(clusters_mgr.reserved_contexts))}")
-            print_info(f"Use a different name for your cluster")
+            print_info("Use a different name for your cluster")
             sys.exit(1)
         
         clusters_mgr.add_cluster(name, server, environment, location)
@@ -121,7 +123,7 @@ def cluster_add(name: str, server: str, environment: str, location: str):
         print_info(f"Server: {server}")
         print_info(f"Location: {location}")
         click.echo()
-        print_info(f"Use this cluster with:")
+        print_info("Use this cluster with:")
         click.echo(f"  kubectl --context={name} get pods")
         
     except ValueError as e:

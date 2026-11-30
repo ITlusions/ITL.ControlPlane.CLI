@@ -6,16 +6,15 @@ This module automatically installs and configures kubectl with OIDC authenticati
 for ITlusions Kubernetes clusters using Keycloak.
 """
 
+import json
 import os
-import sys
-import subprocess
 import platform
+import shutil
+import subprocess
+import tarfile
+import tempfile
 import urllib.request
 import zipfile
-import tarfile
-import json
-import tempfile
-import shutil
 from pathlib import Path
 
 
@@ -534,11 +533,11 @@ users:
         print()
         print(f"{Colors.BOLD}Next steps:{Colors.END}")
         print(f"   1. Run: {Colors.WHITE}kubectl get pods{Colors.END}")
-        print(f"   2. Browser will open for Keycloak login")
-        print(f"   3. Choose your authentication method:")
+        print("   2. Browser will open for Keycloak login")
+        print("   3. Choose your authentication method:")
         print(f"      • {Colors.CYAN}EntraID - ITlusions{Colors.END} (Azure AD SSO)")
         print(f"      • {Colors.CYAN}Github - ITlusions{Colors.END} (GitHub SSO)")
-        print(f"      • Direct username/password")
+        print("      • Direct username/password")
         print()
         print(f"{Colors.YELLOW}📍 Keycloak Admin Console: https://sts.itlusions.com/admin{Colors.END}")
         

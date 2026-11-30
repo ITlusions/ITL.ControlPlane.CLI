@@ -15,19 +15,16 @@ import json
 import os
 import sys
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 import click
 
-from . import __version__
+from . import __version__, plugin_manager
+from .cluster_commands import cluster
+from .core_commands import location, managementgroup, resourcegroup, subscription, tenant
+from .interactive_auth import InteractiveAuth
 from .keycloak_client import KeycloakClient
 from .token_cache import token_cache
-from .interactive_auth import InteractiveAuth
-from .clusters import ClustersManager, OIDC_CONTEXTS
-from .cluster_commands import cluster
-from .core_commands import tenant, subscription, resourcegroup, location, managementgroup
-from . import plugin_manager
 
 # ── ASCII banner ──────────────────────────────────────────────────────────────
 

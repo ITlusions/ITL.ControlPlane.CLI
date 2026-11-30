@@ -2,10 +2,11 @@
 Keycloak Client for Token Management
 Standalone client without Flask dependencies
 """
-import requests
 import os
-from typing import Optional, Dict
 from pathlib import Path
+from typing import Dict, Optional
+
+import requests
 
 
 class KeycloakClient:

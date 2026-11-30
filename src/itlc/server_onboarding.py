@@ -5,12 +5,10 @@ Server Onboarding Module for ITL CLI
 Handles automatic cluster registration and server setup with ITL STS platform.
 """
 import subprocess
-import sys
-import platform
-import requests
 from pathlib import Path
 from typing import Optional
-import json
+
+import requests
 
 
 class ServerOnboardingClient:
@@ -41,7 +39,7 @@ class ServerOnboardingClient:
                 return data.get('token')
             else:
                 return None
-        except Exception as e:
+        except Exception:
             return None
     
     def validate_setup_token(self, token: str) -> bool:
@@ -103,17 +101,17 @@ def apply_cluster_setup(token: str) -> bool:
 def display_setup_instructions(location: str, token: str, cluster_name: str) -> None:
     """Display setup instructions based on execution location"""
     if location == 'local':
-        click_echo(f"Run this command on your local machine:")
+        click_echo("Run this command on your local machine:")
         click_echo(f"  kubectl apply -f https://auth.itlusions.com/setup --token={token}\n")
     
     elif location == 'remote':
-        click_echo(f"Run these commands on your remote server setup:")
-        click_echo(f"  1. scp ~/.kube/config user@remote-server:~/kubeconfig")
-        click_echo(f"  2. ssh user@remote-server")
+        click_echo("Run these commands on your remote server setup:")
+        click_echo("  1. scp ~/.kube/config user@remote-server:~/kubeconfig")
+        click_echo("  2. ssh user@remote-server")
         click_echo(f"  3. kubectl --kubeconfig=~/kubeconfig --context={cluster_name} apply -f https://auth.itlusions.com/setup --token={token}\n")
     
     elif location == 'terraform':
-        click_echo(f"Add this to your Terraform configuration:")
+        click_echo("Add this to your Terraform configuration:")
         tf_code = f'''
 resource "null_resource" "itl_setup" {{
   provisioner "local-exec" {{

@@ -17,19 +17,19 @@ Usage in kubeconfig:
               - itlc.oidc_auth
 """
 
-import json
-import sys
-import os
-import time
-import webbrowser
-import urllib.request
-import urllib.parse
-import hashlib
 import base64
+import hashlib
+import json
+import os
 import secrets
-from http.server import HTTPServer, BaseHTTPRequestHandler
-from pathlib import Path
+import sys
 import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 
 class OIDCConfig:

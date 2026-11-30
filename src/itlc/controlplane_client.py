@@ -7,13 +7,10 @@ The Gateway handles provider discovery, routing, and load balancing.
 Uses ARM-style resource URLs as defined by Azure Resource Manager patterns.
 Never connect directly to resource providers.
 """
-import requests
-import json
-from typing import Optional, Dict, List, Any
-from pathlib import Path
 import os
-import uuid
+from typing import Any, Dict, Optional
 
+import requests
 
 # Well-known tenant GUID for the default "ITL" system tenant
 # This is used for global/tenant-scoped resources (tenants, locations, management groups, subscriptions)
