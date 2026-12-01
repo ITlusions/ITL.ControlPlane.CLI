@@ -61,7 +61,7 @@ jobs:
     steps:
       - name: Compute the version to build
         id: compute
-        uses: ITlusions/ITL.Github/actions/compute-pyproject-version@main
+        uses: ITlusions/ITL.Github/actions/compute-pyproject-version@v0.2.37
         with:
           artifact-prefix: "itlc-wheel"
           version-override: ${{ inputs.version-override }}
@@ -69,7 +69,7 @@ jobs:
   ci:
     name: CI
     needs: compute-version
-    uses: ITlusions/ITL.Github/.github/workflows/_managed-ci-python.yml@main
+    uses: ITlusions/ITL.Github/.github/workflows/_managed-ci-python.yml@v0.2.37
     with:
       python-version: "3.12"
       artifact-name: ${{ needs.compute-version.outputs.artifact-name }}
@@ -143,7 +143,7 @@ jobs:
     name: Release ${{ needs.plan-release.outputs.package }} ${{ needs.plan-release.outputs.version }}
     needs: [compute-version, plan-release]
     if: needs.plan-release.outputs.should-release == 'true'
-    uses: ITlusions/ITL.Github/.github/workflows/_managed-release-gh.yml@main
+    uses: ITlusions/ITL.Github/.github/workflows/_managed-release-gh.yml@v0.2.37
     permissions:
       contents: write
       actions: read

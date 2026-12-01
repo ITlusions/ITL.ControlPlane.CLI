@@ -77,7 +77,7 @@ jobs:
           path: dist/
 
       - name: Publish (internal/Forgejo)
-        uses: ITlusions/ITL.Github/actions/publish-python-package@main
+        uses: ITlusions/ITL.Github/actions/publish-python-package@v0.2.37
         with:
           registry: ${{ inputs.registry || 'forgejo' }}
           auth-strategy: ${{ inputs.auth-strategy || 'oidc-keycloak' }}
