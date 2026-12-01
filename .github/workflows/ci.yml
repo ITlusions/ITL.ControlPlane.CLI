@@ -59,76 +59,12 @@ jobs:
       is-main: ${{ steps.compute.outputs.is-main }}
       artifact-name: ${{ steps.compute.outputs.artifact-name }}
     steps:
-      - name: Checkout (full tag history)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: "Compute the version to build"
+      - name: Compute the version to build
         id: compute
-        env:
-          VERSION_OVERRIDE: ${{ inputs.version-override }}
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          # pyproject.toml's version is only a FLOOR (same algorithm as ITlusions'
-          # helm-chart-pipeline-cli ReleaseVersioner.released_version): release =
-          # max(floor, highest existing v* tag's patch + 1). Bumping the floor above the tag
-          # sequence restarts counting there instead of continuing it.
-          #
-          # version-override (workflow_dispatch only) bypasses all of this, used verbatim.
-          if [ -n "$VERSION_OVERRIDE" ]; then
-            if ! echo "$VERSION_OVERRIDE" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
-              echo "version-override '$VERSION_OVERRIDE' is not a well-formed X.Y.Z version" >&2
-              exit 1
-            fi
-            echo "version-override set: using '$VERSION_OVERRIDE' verbatim, no computation"
-            RELEASE="$VERSION_OVERRIDE"
-          else
-            FLOOR=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
-            IFS=. read -r FM Fm Fp <<< "$FLOOR"
-
-            TAGS=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
-            if [ -z "$TAGS" ]; then
-              RELEASE="$FLOOR"
-            else
-              MAXTAG=$(echo "$TAGS" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
-              IFS=. read -r TM Tm Tp <<< "$MAXTAG"
-              NEXT_PATCH=$((Tp + 1))
-              if [ "$FM" -gt "$TM" ] || { [ "$FM" -eq "$TM" ] && [ "$Fm" -gt "$Tm" ]; } || \
-                 { [ "$FM" -eq "$TM" ] && [ "$Fm" -eq "$Tm" ] && [ "$Fp" -gt "$NEXT_PATCH" ]; }; then
-                RELEASE="$FLOOR"
-              else
-                RELEASE="${TM}.${Tm}.${NEXT_PATCH}"
-              fi
-            fi
-            echo "Floor (pyproject.toml): $FLOOR; highest tag: ${MAXTAG:-none}; computed release: $RELEASE"
-          fi
-
-          # PEP 440 local-version segment allows only [a-z0-9] plus -/_/. separators.
-          # Artifact name uses a 20-char-truncated slug (readability only, not uniqueness -
-          # the full slug stays in the published version string below).
-          SLUG=$(echo "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-//; s/-$//')
-          SHORT_SLUG="${SLUG:0:20}"
-          BASE_RELEASE="$RELEASE"
-
-          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            echo "is-main=true" >> "$GITHUB_OUTPUT"
-            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
-            echo "artifact-name=itlc-wheel-${RELEASE}" >> "$GITHUB_OUTPUT"
-          else
-            echo "is-main=false" >> "$GITHUB_OUTPUT"
-            SHA7="${GITHUB_SHA:0:7}"
-            RELEASE="${RELEASE}.dev${{ github.run_number }}+${SLUG}.${SHA7}"
-            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
-            echo "artifact-name=itlc-wheel-${BASE_RELEASE}.dev${{ github.run_number }}-${SHORT_SLUG}-${SHA7}" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Version can't go in run-name (see its own comment) - shown here instead.
-          {
-            echo "## Version: $RELEASE"
-            echo
-            echo "Commit: ${{ github.sha }}"
-          } >> "$GITHUB_STEP_SUMMARY"
+        uses: ITlusions/ITL.Github/actions/compute-pyproject-version@main
+        with:
+          artifact-prefix: "itlc-wheel"
+          version-override: ${{ inputs.version-override }}
 
   ci:
     name: CI
