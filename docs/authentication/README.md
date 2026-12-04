@@ -28,6 +28,11 @@ ITL Token CLI authentication methods and realm management.
    - Cross-realm access
    - Best practices
 
+5. **[WebFinger Issuer Discovery](WEBFINGER_DISCOVERY.md)**
+   - Off by default
+   - Discover which server/realm to use from an identifier, for multi-organization setups
+   - Always fails back to the existing hardcoded defaults
+
 ## 🚀 Quick Start
 
 ### Interactive Login (Developers)

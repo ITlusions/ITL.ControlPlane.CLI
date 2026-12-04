@@ -8,17 +8,32 @@ from typing import Dict, Optional
 
 import requests
 
+from itlc import webfinger
+
 
 class KeycloakClient:
     """
     Standalone Keycloak client for token operations.
     No Flask dependencies - works from CLI.
     """
-    
-    def __init__(self, keycloak_url: str = None, realm: str = None):
+
+    def __init__(self, keycloak_url: str = None, realm: str = None, identifier: str = None):
+        # Explicit args win outright. Otherwise, WebFinger discovery (off unless
+        # ITLC_WEBFINGER_ENABLED is set, and only even attempted when an identifier is given)
+        # gets first try; its own failure modes all resolve to None, so this always falls
+        # through to the same hardcoded defaults this client has always had.
+        discovered = None
+        if keycloak_url is None and realm is None and identifier:
+            discovered = webfinger.discover_keycloak_url_and_realm(identifier)
+
+        if keycloak_url is None and discovered:
+            keycloak_url = discovered[0]
+        if realm is None and discovered:
+            realm = discovered[1]
+
         self.keycloak_url = keycloak_url or os.getenv('KEYCLOAK_URL', 'https://sts.itlusions.com')
         self.realm = realm or os.getenv('KEYCLOAK_REALM', 'itlusions')
-        
+
         # Remove trailing slash
         self.keycloak_url = self.keycloak_url.rstrip('/')
     
