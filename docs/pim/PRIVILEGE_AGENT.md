@@ -776,7 +776,6 @@ installation_service:
         eligible_groups: [sre-team, support-staff]
       
       cache_clear:
-        command: "/opt/company/scripts/clear-cache.sh"
         allowed_args: ["--service=*", "--force"]
         permission_required: managed_exec
         approval_required: false

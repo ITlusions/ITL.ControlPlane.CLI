@@ -13,7 +13,6 @@ Start here for installation and basic configuration
 Token management and login methods
 - [Interactive Login](authentication/INTERACTIVE_LOGIN.md) - Browser-based authentication (Azure CLI-style)
 - [Token CLI Integration](authentication/TOKEN_CLI_INTEGRATION.md) - Service accounts & CI/CD
-- [Realm Discovery](authentication/REALM_DISCOVERY.md) - Multi-tenant realm management
 - [Realm Isolation](authentication/REALM_ISOLATION.md) - Security boundaries
 
 ### ☸️ [Kubernetes Integration](kubernetes/)
