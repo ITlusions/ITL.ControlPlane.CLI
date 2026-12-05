@@ -2,11 +2,10 @@
 List, install and load itlc plugins - from an index (git repo or local checkout) or a package
 registry, discovered at runtime via the `itlc.plugins` (and `itlc.hooks`) entry-point groups.
 
-Same pattern as spot-cli's plugin system (see spotinfo-cli-plugins / spot_cli.plugin_manager) -
-a plugin is an independently-versioned Python package with its own pyproject.toml declaring an
+A plugin is an independently-versioned Python package with its own pyproject.toml declaring an
 entry point; itlc itself has no built-in knowledge of any specific plugin name. GitSource and
-RegistrySource mirror spot-cli's exactly, as concrete itl_controlplane_sdk.plugin.PluginSource
-implementations.
+RegistrySource are concrete itl_controlplane_sdk.plugin.PluginSource implementations - installing
+from a git repo/local checkout, or from a package registry, respectively.
 """
 
 import json
@@ -96,7 +95,7 @@ def list_loaded() -> list:
 
 class GitSource(PluginSource):
     """Install a plugin straight from the index's own git repository - no package registry
-    involved. Mirrors spot_cli.plugin_manager.GitSource exactly."""
+    involved."""
 
     def __init__(self, ref: str):
         self.ref = ref
@@ -107,8 +106,7 @@ class GitSource(PluginSource):
 
 
 class RegistrySource(PluginSource):
-    """Install a plugin's published package from a (optionally custom) package registry.
-    Mirrors spot_cli.plugin_manager.RegistrySource exactly."""
+    """Install a plugin's published package from a (optionally custom) package registry."""
 
     def __init__(self, registry_url: Optional[str]):
         self.registry_url = registry_url

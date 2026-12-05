@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "itlc"
-version = "2.0.4"
+version = "2.1.0"
 description = "ITL Control Plane CLI — unified management tool for ITL platform"
 readme = "README.md"
 license = "MIT"
@@ -29,9 +29,9 @@ dependencies = [
     "colorama>=0.4.4",
     "cryptography>=38.0",
     "python-dateutil>=2.8",
-    # Plugin/PluginSource base classes and the plugin-index models (src/itlc/plugin_manager.py) -
-    # same pattern as spot-cli hard-depending on spotinfo-sdk for its own plugin system.
-    "itl-controlplane-sdk[cli]>=1.0.11",
+    # Plugin/PluginSource base classes and the plugin-index models (src/itlc/plugin_manager.py),
+    # plus [auth] for the OIDC login/keyring session support in itl_controlplane_sdk.auth.
+    "itl-controlplane-sdk[cli,auth]>=1.1.0",
 ]
 
 [project.optional-dependencies]

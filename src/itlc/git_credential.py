@@ -17,48 +17,24 @@ transparently refreshes the cached token if it's close to expiring.
 import sys
 from typing import Optional
 
-from .interactive_auth import InteractiveAuth
-from .login_scopes import resolve_scope
+from itl_controlplane_sdk.auth import client as auth_client
 
 FORGEJO_HOST = "git.itlusions.com"
-_, _, _SCOPE = resolve_scope("git.push")
-
-
-def _auth(keycloak_url: str, realm: str) -> InteractiveAuth:
-    return InteractiveAuth(
-        keycloak_url, realm, client_id=_SCOPE.client_id, context_file=_SCOPE.context_file
-    )
+GIT_SCOPE = "git.push"
 
 
 def status(keycloak_url: str, realm: str) -> Optional[dict]:
-    """Current cached git-login context, if any (does not check expiry)."""
-    return _auth(keycloak_url, realm).get_context()
+    """Identity of the current git login, if any."""
+    return auth_client.identity(GIT_SCOPE)
 
 
 def logout(keycloak_url: str, realm: str) -> None:
-    _auth(keycloak_url, realm).clear_context()
+    auth_client.logout(GIT_SCOPE)
 
 
 def _get_fresh_access_token(keycloak_url: str, realm: str) -> Optional[str]:
-    """
-    Returns a valid access token for git, refreshing via the refresh_token if the cached one
-    looks close to expiring - mirrors TokenCache's 5-minute buffer, but keyed to this
-    client_id's own context file (refresh_token grant has no separate per-token expiry check
-    available here, so this always attempts a refresh rather than trusting a stale expires_in).
-    """
-    auth = _auth(keycloak_url, realm)
-    context = auth.get_context()
-    if not context or not context.get("access_token"):
-        return None
-
-    refreshed = auth.refresh_token()
-    if refreshed:
-        return refreshed.get("access_token")
-
-    # Refresh failed (refresh_token itself expired, or none was issued) - fall back to
-    # whatever's cached; git will get a clean 401 if it's actually expired, at which point
-    # `itlc git login` is the fix.
-    return context.get("access_token")
+    """A valid git access token; the SDK session refreshes it when it is near expiry."""
+    return auth_client.access_token(GIT_SCOPE)
 
 
 def credential_helper(keycloak_url: str, realm: str, operation: str) -> None:

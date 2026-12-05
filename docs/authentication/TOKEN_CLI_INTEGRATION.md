@@ -25,7 +25,6 @@ src/itlc/
 ├── __init__.py           # Package exports
 ├── __main__.py           # CLI entry point (342 lines)
 ├── keycloak_client.py    # Keycloak client (120 lines)
-├── token_cache.py        # Token caching (127 lines)
 └── README.md             # Usage documentation
 ```
 
@@ -60,10 +59,8 @@ itlc get-token --client-id=<id> --client-secret=<secret>
 itlc config
 
 # List cached tokens
-itlc cache-list
 
 # Clear cache
-itlc clear-cache --all
 
 # Inspect JWT token
 itlc inspect <token> --decode
@@ -93,8 +90,6 @@ $env:ITL_CLIENT_SECRET = "your-secret"
 ## Token Cache
 
 Tokens are cached at:
-- **Windows**: `C:\Users\<username>\.itl\token-cache\`
-- **Linux/Mac**: `~/.itl/token-cache/`
 
 Cache files use MD5-hashed filenames for security.
 
@@ -198,7 +193,6 @@ ITL Token Manager CLI - Installation Test
 [✓] CLI installed: itlc, version 1.0.0
 [✓] Help command works
 [✓] Config command works
-[✓] Cache-list command works
 [✓] Python imports work
 ============================================================
 Results: 5 passed, 0 failed
@@ -237,7 +231,6 @@ itlc CLI
 │     ├─ introspect_token()
 │     └─ get_credentials_from_env()
 │
-├─ token_cache.py
 │  └─ TokenCache
 │     ├─ save_token()
 │     ├─ get_token()
@@ -248,8 +241,6 @@ itlc CLI
    ├─ get-token: Acquire tokens
    ├─ inspect: Decode JWT
    ├─ introspect: Validate with Keycloak
-   ├─ cache-list: Show cached tokens
-   ├─ clear-cache: Remove cache
    └─ config: Show configuration
 ```
 
@@ -296,11 +287,8 @@ itlc get-token \
 
 ```bash
 # Clear all cache
-itlc clear-cache --all
 
 # Check cache location
-ls ~/.itl/token-cache/  # Linux/Mac
-dir %USERPROFILE%\.itl\token-cache\  # Windows
 ```
 
 ## Contributing

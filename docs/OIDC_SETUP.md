@@ -252,7 +252,6 @@ OIDC tokens are automatically cached in `~/.kube/cache/oidc/` and refreshed as n
 rm -rf ~/.kube/cache/oidc/
 
 # Or clear ITLC token cache
-itlc clear-cache --all
 ```
 
 ## Troubleshooting

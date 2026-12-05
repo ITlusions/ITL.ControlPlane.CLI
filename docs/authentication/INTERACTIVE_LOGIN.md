@@ -11,8 +11,6 @@ Just like `az login`, you can now use `itlc login` to authenticate interactively
 | Azure CLI | ITL Token CLI | Description |
 |-----------|---------------|-------------|
 | `az login` | `itlc login` | Interactive browser login |
-| `az account list` | `itlc realm list` | List available realms/tenants |
-| `az account set` | `itlc realm set` | Set default realm/tenant |
 | `az account show` | `itlc realm show` | Show current realm |
 | `az account show` | `itlc whoami` | Show user info |
 | `az logout` | `itlc logout` | Logout and clear context |
@@ -36,7 +34,7 @@ itlc login --keycloak-url=https://auth.example.com --realm=dev
 1. Opens browser automatically
 2. You authenticate with Keycloak (EntraID/GitHub/password)
 3. Returns to terminal with success message
-4. Token saved to `~/.itl/context.json`
+4. Token saved to the system keyring
 
 ### 1b. Device Code Login (no local browser)
 
@@ -50,7 +48,7 @@ itlc login --device --realm=production
 **What happens:**
 1. The CLI prints a verification URL and a user code
 2. Open the URL on any device, sign in, and enter the code
-3. The CLI polls Keycloak until you finish, then saves the token to `~/.itl/context.json`
+3. The CLI polls Keycloak until you finish, then saves the token to the system keyring
 
 Requirements:
 - The `itl-cli` client in the target realm must have **OAuth 2.0 Device Authorization Grant** enabled.
@@ -77,7 +75,6 @@ Keycloak URL: https://sts.itlusions.com
 
 ```bash
 # List available realms
-itlc realm list
 
 # Output:
 # Available Realms:
@@ -86,7 +83,6 @@ itlc realm list
 #   development
 
 # Switch to different realm
-itlc realm set production
 
 # Show current realm
 itlc realm show
@@ -163,7 +159,6 @@ itlc login --realm=development
 itlc get-token --output=token
 
 # Switch to production
-itlc realm set production
 
 # Work with production
 itlc get-token --output=token
@@ -190,8 +185,8 @@ curl -H "Authorization: Bearer $TOKEN" https://api.example.com/deploy
 
 ### Location
 
-- **Windows**: `C:\Users\<username>\.itl\context.json`
-- **Linux/Mac**: `~/.itl/context.json`
+- **Windows**: the system keyring
+- **Linux/Mac**: the system keyring
 
 ### Contents
 
@@ -217,7 +212,7 @@ The CLI uses **Authorization Code Flow with PKCE** (Proof Key for Code Exchange)
 3. **User authenticates**: Login with credentials/SSO
 4. **Callback**: Keycloak redirects to `http://localhost:8765/callback`
 5. **Exchange code**: CLI exchanges authorization code for tokens
-6. **Save context**: Tokens saved to `~/.itl/context.json`
+6. **Save context**: Tokens saved to the system keyring
 
 ### Security Features
 
@@ -333,8 +328,6 @@ Error: Client 'itl-cli' not found in realm 'itlusions'
 | Interactive login | ✅ `az login` | ✅ `itlc login` | Complete |
 | Device code flow | ✅ `az login --use-device-code` | ⏳ Planned | Future |
 | Service principal | ✅ `az login --service-principal` | ✅ `itlc get-token` | Complete |
-| List tenants | ✅ `az account list` | ✅ `itlc realm list` | Complete |
-| Set tenant | ✅ `az account set` | ✅ `itlc realm set` | Complete |
 | Show account | ✅ `az account show` | ✅ `itlc whoami` | Complete |
 | Logout | ✅ `az logout` | ✅ `itlc logout` | Complete |
 | Token refresh | ✅ Automatic | ✅ Automatic | Complete |

@@ -1,9 +1,9 @@
 #!/bin/sh
-# Installs itlc plus the 'packages-auth' plugin (a pip keyring backend for transparent auth
-# against git.itlusions.com's package registry - see
-# ITL.ControlPlane.CLI.Plugins/plugins/packages-auth) and leaves the final
-# `itlc login --scope packages` step to you - an unattended script shouldn't log in on your
-# behalf.
+# Installs itlc, which already bundles the pip keyring backend for transparent auth against
+# git.itlusions.com's package registry (itl_controlplane_sdk.auth.packages_keyring - no
+# separate plugin install step, it's part of itlc's own itl-controlplane-sdk[auth] dependency)
+# and leaves the final `itlc login --scope packages` step to you - an unattended script
+# shouldn't log in on your behalf.
 #
 # itlc isn't on PyPI (checked live, 2026-11-30: no matching distribution) - installed straight
 # from this repo's own git history instead, which needs no separate publish step to stay
@@ -28,9 +28,6 @@ fi
 
 echo "Installing itlc from $REPO_URL ..."
 "$PYTHON" -m pip install --upgrade "itlc @ git+${REPO_URL}"
-
-echo "Installing the packages-auth plugin ..."
-itlc plugins install packages-auth
 
 echo ""
 echo "Installed. Next (manual, one-time):"

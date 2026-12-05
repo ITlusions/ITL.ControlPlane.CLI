@@ -48,7 +48,6 @@ docker run --rm itlc-test itlc config
 docker run --rm itlc-test itlc cluster list
 
 # Check cached tokens
-docker run --rm itlc-test itlc cache-list
 
 # Get help for any command
 docker run --rm itlc-test itlc get-token --help
@@ -99,8 +98,6 @@ All `itlc` commands are available:
 - `config` - Show configuration
 - `realm` - Manage realms
 - `cluster` - Manage clusters
-- `cache-list` - List cached tokens
-- `clear-cache` - Clear token cache
 - `inspect` - Inspect JWT token
 - `introspect` - Validate token with Keycloak
 
