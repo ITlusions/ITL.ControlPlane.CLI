@@ -121,7 +121,6 @@ mkdir -p ~/.itl
 cat > ~/.itl/config.yaml <<EOF
 keycloak_url: https://keycloak.company.com
 realm: production
-token_cache_dir: ~/.itl/token-cache
 EOF
 ```
 
@@ -188,7 +187,6 @@ itlc --version
 ### Login Issues
 ```bash
 # Clear cache
-itlc clear-cache --all
 
 # Try device code flow (headless)
 itlc login --device

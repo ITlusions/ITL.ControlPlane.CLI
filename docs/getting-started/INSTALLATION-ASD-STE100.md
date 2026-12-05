@@ -199,13 +199,11 @@ kubectl finds only `.exe` plugin files on Windows. Build the plugin file first.
 | kubectl does not find `oidc-login`. | Install kubelogin. See section 4. |
 | Device login returns `unauthorized_client`. | Ask the Keycloak administrator to enable the device grant. |
 | The browser does not open. | Copy the URL from the terminal. Open the URL in your browser. |
-| Login or token commands fail after a change of account. | Clear the token cache. Run `itlc clear-cache --all`. Then log in again. |
 | Requests fail behind a proxy. | Set the `HTTP_PROXY` and `HTTPS_PROXY` variables. Then run the command again. |
 
 ## 10. Security
 
 - The CLI does not store passwords.
-- The CLI stores tokens in `~/.itl/token-cache/`.
 - The CLI connects to Keycloak over HTTPS.
 
 ## 11. Get help

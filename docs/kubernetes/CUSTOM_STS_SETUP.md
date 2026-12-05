@@ -232,11 +232,10 @@ callback:
 # Optional: Token cache settings
 cache:
   enabled: true
-  directory: ~/.itl/token-cache
   
 # Optional: Context storage
 context:
-  file: ~/.itl/context.json
+  file: the system keyring
 ```
 
 ### Method 3: Command-Line Parameters
@@ -254,7 +253,6 @@ itlc login \
 
 If you want to hardcode your STS configuration, modify the source:
 
-**Edit `src/itlc/interactive_auth.py`:**
 
 ```python
 class InteractiveAuth:
@@ -279,7 +277,6 @@ pip install -e .
 
 1. **Check Available Realms:**
    ```bash
-   itlc realm list
    ```
    
    Expected output:
@@ -292,7 +289,6 @@ pip install -e .
 
 2. **Set Your Target Realm:**
    ```bash
-   itlc realm set production
    ```
 
 3. **Test Interactive Login:**
@@ -391,14 +387,11 @@ realms:
 
 ```bash
 # List available realms
-itlc realm list
 
 # Switch to development
-itlc realm set development
 itlc login
 
 # Switch to production
-itlc realm set production
 itlc login
 ```
 
@@ -512,7 +505,6 @@ Failed to connect to Keycloak server
 
 If port 8765 is already in use:
 
-**Edit `src/itlc/interactive_auth.py`:**
 
 ```python
 def _start_callback_server(self) -> HTTPServer:
@@ -547,7 +539,6 @@ ITLC will automatically use these proxies for Keycloak API calls.
 
 Request additional OIDC scopes:
 
-**Edit `src/itlc/interactive_auth.py`:**
 
 ```python
 params = {

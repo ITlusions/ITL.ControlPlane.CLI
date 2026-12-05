@@ -29,7 +29,7 @@ User A cannot see or access Realm Y (and vice versa)
 └──────┬───────────────┘
        │
        │ 2. Authentication succeeds
-       │ 3. Context saved to ~/.itl/context.json
+       │ 3. Context saved to the system keyring
        ▼
 ┌──────────────────────┐
 │  User can now:       │
@@ -47,12 +47,10 @@ User A cannot see or access Realm Y (and vice versa)
 
 ## Commands Respecting Realm Isolation
 
-### `itlc realm discover`
 
 **NEW**: Discover all available realms on the Keycloak server without authentication:
 
 ```bash
-$ itlc realm discover
 
 [*] Discovering realms on https://sts.itlusions.com...
 
@@ -72,13 +70,11 @@ Discovered Realms on https://sts.itlusions.com:
 
 **Security note:** This queries public Keycloak endpoints. It shows realms that exist on the server, but users still need valid credentials to authenticate to each realm.
 
-### `itlc realm list`
 
 Shows **only** realms you're authenticated to:
 
 ```bash
 # User authenticated to 'production'
-$ itlc realm list
 
 Authenticated Realms:
 
@@ -89,7 +85,6 @@ Authenticated Realms:
 
 ```bash
 # User not authenticated
-$ itlc realm list
 
 ℹ Not authenticated to any realm. Run 'itlc login' first.
 ```
@@ -128,26 +123,21 @@ If you need to work with multiple realms, authenticate to each separately:
 
 ### Discovering Available Realms
 
-**NEW: Use `itlc realm discover` to find available realms:**
 
 ```bash
 # Discover all realms on the server
-itlc realm discover
 
 # Discover realms on a custom server
-itlc realm discover --server https://sts.yourcompany.com
 ```
 
 ### Switching Between Realms
 
 ```bash
 # Login to production
-itlc realm set production
 itlc login
 # Now working in production
 
 # Switch to staging
-itlc realm set staging
 itlc login
 # Now working in staging
 
@@ -165,7 +155,6 @@ itlc realm show
 ```bash
 # Clean switch
 itlc logout              # Clear production context
-itlc realm set staging
 itlc login               # Authenticate to staging
 ```
 
@@ -186,10 +175,8 @@ Each realm requires separate authentication:
 # User has credentials for both 'production' and 'staging'
 
 # Must authenticate to each separately:
-itlc realm set production
 itlc login  # Authenticate with production credentials
 
-itlc realm set staging
 itlc login  # Must authenticate again with staging credentials
 ```
 
@@ -211,7 +198,7 @@ curl -H "Authorization: Bearer $TOKEN_PROD" \
 
 ### Context Storage
 
-User context is stored in `~/.itl/context.json`:
+User context is stored in the system keyring:
 
 ```json
 {
@@ -232,11 +219,9 @@ User context is stored in `~/.itl/context.json`:
 - Never transmitted over network
 - Cleared on `itlc logout`
 
-### Realm List Query
 
-When you run `itlc realm list`, ITLC:
 
-1. ✅ Reads `~/.itl/context.json`
+1. ✅ Reads the system keyring
 2. ✅ Returns `realm` from context (only the authenticated realm)
 3. ❌ Does NOT query Keycloak admin API
 4. ❌ Does NOT attempt to discover other realms
@@ -253,15 +238,11 @@ Store contexts for different realms:
 ```bash
 # Production context
 itlc login --realm production
-cp ~/.itl/context.json ~/.itl/context-production.json
 
 # Staging context  
 itlc login --realm staging
-cp ~/.itl/context.json ~/.itl/context-staging.json
 
 # Switch between realms
-cp ~/.itl/context-production.json ~/.itl/context.json  # Use production
-cp ~/.itl/context-staging.json ~/.itl/context.json     # Use staging
 ```
 
 ### Option 2: Environment-Based Separation
@@ -291,7 +272,6 @@ Future versions may support named profiles:
 itlc login --profile production
 itlc login --profile staging
 
-itlc realm list --all-profiles
 # Output:
 # production (active)
 # staging
@@ -304,7 +284,6 @@ itlc --profile staging get-token
 ### Issue: "Not authenticated to any realm"
 
 ```bash
-$ itlc realm list
 ℹ Not authenticated to any realm. Run 'itlc login' first.
 ```
 
@@ -316,7 +295,6 @@ itlc login
 ### Issue: "Cannot access realm X"
 
 ```bash
-$ itlc realm set development
 $ itlc login
 [✗] Authentication failed: Unauthorized
 ```
@@ -334,7 +312,6 @@ $ itlc login
 ### Issue: "Seeing wrong realm after switching"
 
 ```bash
-$ itlc realm set staging
 $ itlc whoami
 Realm: production  # ← Still shows production!
 ```
@@ -344,7 +321,6 @@ Realm: production  # ← Still shows production!
 **Solution:**
 ```bash
 itlc logout          # Clear old context
-itlc realm set staging
 itlc login           # Fresh authentication
 itlc whoami          # Now shows staging
 ```
@@ -371,8 +347,6 @@ Create dedicated Keycloak clients:
 ```bash
 # .gitignore
 .itl/
-context.json
-token-cache/
 ```
 
 ### 4. Use Short-Lived Tokens
@@ -415,8 +389,6 @@ for realm in production staging development; do
 done
 ```
 
-**Q: Is the realm list cached?**  
-A: No. `itlc realm list` reads directly from `~/.itl/context.json` each time.
 
 ## Related Documentation
 

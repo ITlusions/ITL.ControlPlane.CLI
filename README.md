@@ -96,9 +96,7 @@ for the full plugin ecosystem (how to install one, write one, or add a new one t
 This repo is the **single home** for the `itlc` entry point and everything core (auth,
 clusters, tenants, resources, git-login). It has no built-in knowledge of any specific plugin
 name - `src/itlc/plugin_manager.py` discovers whatever's installed via the `itlc.plugins`
-(and `itlc.hooks`) entry-point groups at startup, the same architecture
-[spot-cli](https://github.com/ITlusions/spotinfo-cli) uses for
-[spotinfo-cli-plugins](https://github.com/ITlusions/spotinfo-cli-plugins):
+(and `itlc.hooks`) entry-point groups at startup:
 
 ```
 itlc                                        (this repo - core only)
@@ -111,8 +109,7 @@ ITL.ControlPlane.CLI.Plugins                (separate repo)
 ```
 
 `Plugin`/`PluginSource`, the shared base classes a plugin package builds on, live in
-`itl_controlplane_sdk.plugin` - itlc hard-depends on `itl-controlplane-sdk[cli]` for these
-(same as spot-cli hard-depending on spotinfo-sdk for its own `Plugin`/`PluginSource`).
+`itl_controlplane_sdk.plugin` - itlc hard-depends on `itl-controlplane-sdk[cli]` for these.
 
 A plugin whose own dependency isn't installed fails to load with a warning, not a crash -
 `itlc plugins list` shows what actually loaded; `itlc plugins available` shows install status

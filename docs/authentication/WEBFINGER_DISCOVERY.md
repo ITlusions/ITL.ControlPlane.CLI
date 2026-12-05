@@ -1,7 +1,5 @@
 # WebFinger Issuer Discovery
 
-**Off by default.** A different mechanism from [Realm Discovery](REALM_DISCOVERY.md)'s
-`itlc realm discover` - that command enumerates realms on a server you already point at
 (`sts.itlusions.com` or `--server <url>`). WebFinger discovery answers a different question:
 given just an identifier (`user@partner-org.com`), which server/realm should itlc even talk to
 in the first place? Only useful once more than one organization's Keycloak realm is in play.
@@ -13,10 +11,18 @@ export ITLC_WEBFINGER_ENABLED=true
 itlc login
 ```
 
-That's the whole setup on a machine that already has `git config user.email` set - `itlc login`
-auto-detects an identifier (in order: `--identifier` flag, `ITLC_IDENTIFIER` env var, `git
-config user.email`) and only even attempts discovery when none of `--realm`/`--keycloak-url`
-were given explicitly. Nothing to type beyond the one env var for the common case.
+That's the whole setup on a machine that already has git or a shell `EMAIL` configured -
+`itlc login` auto-detects an identifier in this order, first non-empty one wins:
+
+1. `--identifier` flag
+2. `ITLC_IDENTIFIER` env var (itlc-specific, always takes priority over the rest below)
+3. `git config user.email`
+4. `EMAIL` env var (the long-standing Unix shell convention)
+5. `GIT_AUTHOR_EMAIL` env var (git's own override, e.g. in CI/scripted contexts with no git
+   config file to read)
+
+and only even attempts discovery when none of `--realm`/`--keycloak-url` were given explicitly.
+Nothing to type beyond the one env var for the common case.
 
 `itlc.webfinger.discover_keycloak_url_and_realm("user@partner-org.com")` then does:
 

@@ -18,7 +18,6 @@ ITL Token CLI authentication methods and realm management.
 
 ### Advanced Topics
 
-3. **[Realm Discovery](REALM_DISCOVERY.md)**
    - Automatic realm detection
    - Multi-tenant setup
    - Realm switching
@@ -60,10 +59,8 @@ TOKEN=$(itlc get-token --output=token)
 ### Multi-Realm
 ```bash
 # List realms
-itlc realm list
 
 # Switch realm
-itlc realm set production
 
 # Get token for current realm
 itlc get-token
@@ -98,11 +95,7 @@ itlc inspect <token>          # Decode JWT
 itlc introspect <token>       # Validate token
 
 # Realm Management
-itlc realm list               # List available realms
-itlc realm set <name>         # Switch to realm
 itlc realm show               # Show current realm
 
 # Cache Management
-itlc cache-list               # List cached tokens
-itlc clear-cache --all        # Clear all cached tokens
 ```

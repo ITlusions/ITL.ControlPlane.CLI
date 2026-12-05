@@ -23,28 +23,47 @@ import click
 from . import __version__, plugin_manager, webfinger
 from .cluster_commands import cluster
 from .core_commands import location, managementgroup, resourcegroup, subscription, tenant
-from .interactive_auth import InteractiveAuth
+from itl_controlplane_sdk.auth import client as auth_client
 from .keycloak_client import KeycloakClient
-from .token_cache import token_cache
 
 
-def _auto_identifier() -> Optional[str]:
-    """Best-effort identifier for WebFinger discovery, with no extra setup for anyone who
-    already has git configured: ITLC_IDENTIFIER env var first, then `git config user.email` -
-    the same email most developers already have set for commits. Returns None (not raises) on
-    any failure, same fail-safe contract as the rest of webfinger.py - the caller falls back to
-    the hardcoded defaults exactly as if nothing here existed."""
-    env_value = os.getenv("ITLC_IDENTIFIER")
-    if env_value:
-        return env_value
+def _git_config_email() -> Optional[str]:
     try:
         result = subprocess.run(
             ["git", "config", "user.email"], capture_output=True, text=True, timeout=2
         )
-        email = result.stdout.strip()
-        return email or None
+        return result.stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+# Tried in order, first non-empty one wins. ITLC_IDENTIFIER is itlc-specific and always takes
+# priority; the rest are pre-existing conventions this just reads, never ones itlc invents -
+# EMAIL is the long-standing Unix shell convention, GIT_AUTHOR_EMAIL is git's own override (set
+# in CI/scripted contexts where there's no git config file to read), git config user.email is
+# what most developers already have set for commits.
+_IDENTIFIER_SOURCES = (
+    ("ITLC_IDENTIFIER env var", lambda: os.getenv("ITLC_IDENTIFIER")),
+    ("git config user.email", _git_config_email),
+    ("EMAIL env var", lambda: os.getenv("EMAIL")),
+    ("GIT_AUTHOR_EMAIL env var", lambda: os.getenv("GIT_AUTHOR_EMAIL")),
+)
+
+
+def _auto_identifier() -> Optional[str]:
+    """Best-effort identifier for WebFinger discovery - tries _IDENTIFIER_SOURCES in order,
+    with no extra setup needed for anyone who already has git or a shell EMAIL var configured.
+    Returns None (not raises) on any failure, same fail-safe contract as the rest of
+    webfinger.py - the caller falls back to the hardcoded defaults exactly as if nothing here
+    existed."""
+    for _source_name, get in _IDENTIFIER_SOURCES:
+        try:
+            value = get()
+        except Exception:
+            value = None
+        if value:
+            return value
+    return None
 
 # ── ASCII banner ──────────────────────────────────────────────────────────────
 
@@ -73,16 +92,25 @@ def print_banner() -> None:
     click.echo(f"{Colors.CYAN}{ASCII_BANNER.format(version=__version__)}{Colors.END}")
 
 
+def _symbol(glyph: str, fallback: str, stream) -> str:
+    """The glyph if the stream's encoding can print it, otherwise an ASCII fallback."""
+    try:
+        glyph.encode(stream.encoding or "ascii")
+        return glyph
+    except (UnicodeEncodeError, LookupError):
+        return fallback
+
+
 def print_success(msg: str) -> None:
-    click.echo(f"{Colors.GREEN}✓{Colors.END} {msg}")
+    click.echo(f"{Colors.GREEN}{_symbol('✓', '+', sys.stdout)}{Colors.END} {msg}")
 
 
 def print_error(msg: str) -> None:
-    click.echo(f"{Colors.RED}✗{Colors.END} {msg}", err=True)
+    click.echo(f"{Colors.RED}{_symbol('✗', 'x', sys.stderr)}{Colors.END} {msg}", err=True)
 
 
 def print_info(msg: str) -> None:
-    click.echo(f"{Colors.CYAN}ℹ{Colors.END} {msg}")
+    click.echo(f"{Colors.CYAN}{_symbol('ℹ', 'i', sys.stdout)}{Colors.END} {msg}")
 
 
 # ── Root group ────────────────────────────────────────────────────────────────
@@ -156,23 +184,20 @@ def cli(ctx: click.Context) -> None:
 @click.option("--output", "-o", type=click.Choice(["json", "token", "table"]), default="token")
 @click.option("--realm", help="Keycloak realm")
 @click.option("--keycloak-url", help="Keycloak URL")
-@click.option("--no-cache", is_flag=True, help="Skip cache, always get fresh token")
-def get_token(client_id, client_secret, resource_name, output, realm, keycloak_url, no_cache):
+def get_token(client_id, client_secret, resource_name, output, realm, keycloak_url):
     """Get access token for a service account, or (--resource) from an existing login session."""
     if resource_name:
         if client_id or client_secret:
             print_error("--resource cannot be combined with --client-id/--client-secret - "
                         "they're two different ways of calling this command.")
             sys.exit(1)
-        from .login_scopes import UnknownScopeError, get_cached_access_token, resolve_scope
+        from .login_scopes import UnknownScopeError, resolve_scope
         try:
             resolved_name, _, scope = resolve_scope(resource_name)
         except UnknownScopeError as exc:
             print_error(str(exc))
             sys.exit(1)
-        kc_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        kc_realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
-        access_token = get_cached_access_token(kc_url, kc_realm, scope)
+        access_token = auth_client.access_token(resolved_name)
         if not access_token:
             print_error(
                 f"Not logged in to '{resolved_name}'. "
@@ -201,24 +226,10 @@ def get_token(client_id, client_secret, resource_name, output, realm, keycloak_u
             client_id = creds["client_id"]
             client_secret = creds["client_secret"]
 
-        if not no_cache:
-            cached = token_cache.get_token(client_id)
-            if cached:
-                if output == "token":
-                    click.echo(cached["access_token"])
-                elif output == "json":
-                    click.echo(json.dumps(cached, indent=2))
-                elif output == "table":
-                    print_info("Using cached token")
-                    click.echo(f"Client ID: {client_id}")
-                    click.echo(f"Expires: {cached.get('expires_at')}")
-                return
-
         token_data = client.get_access_token(client_id, client_secret)
         if not token_data:
             print_error("Failed to get access token")
             sys.exit(1)
-        token_cache.save_token(client_id, token_data)
         access_token = token_data["access_token"]
 
         if output == "token":
@@ -298,21 +309,6 @@ def introspect(token, client_id, client_secret, realm, keycloak_url):
         sys.exit(1)
 
 
-@cli.command("clear-cache")
-@click.option("--all", "all_cache", is_flag=True, help="Clear all cached tokens")
-def clear_cache(all_cache):
-    """Clear token cache."""
-    try:
-        if all_cache:
-            token_cache.clear_all()
-            print_success("All cached tokens cleared")
-        else:
-            print_info("Use --all to clear all cached tokens")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
-
-
 @cli.command()
 def config():
     """Show current configuration."""
@@ -324,30 +320,6 @@ def config():
     click.echo(f"Client ID:      {client_id_display}")
     has_client_secret = os.getenv('KEYCLOAK_CLIENT_SECRET') or os.getenv('ITL_CLIENT_SECRET')
     click.echo(f"Client Secret:  {'***' if has_client_secret else 'Not set'}")
-    cache_dir = token_cache.cache_dir
-    click.echo(f"\nCache Directory: {cache_dir}")
-    if cache_dir.exists():
-        cached = token_cache.list_cached()
-        click.echo(f"Cached Tokens:   {len(cached)}")
-
-
-@cli.command("cache-list")
-def cache_list():
-    """List all cached tokens."""
-    try:
-        cached_tokens = token_cache.list_cached()
-        if not cached_tokens:
-            print_info("No cached tokens")
-            return
-        click.echo(f"\n{Colors.BOLD}Cached Tokens:{Colors.END}\n")
-        click.echo(f"{'CLIENT ID':<40} {'CACHED AT':<25} {'EXPIRES AT':<25}")
-        click.echo("-" * 90)
-        for t in cached_tokens:
-            click.echo(f"{t['client_id']:<40} {t['cached_at']:<25} {t['expires_at']:<25}")
-        print_success(f"Found {len(cached_tokens)} cached tokens")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
 
 
 def _resolve_scopes(scope_name: Optional[str]) -> list:
@@ -413,15 +385,8 @@ def login(realm, keycloak_url, identifier, device, scope_name):
         token_responses = {}
         for name, resource, scope in scopes:
             print_info(f"Logging in: {scope.description}")
-            auth = InteractiveAuth(
-                keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file,
-                extra_scope=scope.request_scope,
-            )
-            token_response = auth.device_login(realm) if device else auth.login(realm)
-            if not token_response:
-                print_error(f"Authentication failed for scope '{name}'")
-                sys.exit(1)
-            token_responses[resource] = token_response
+            auth_client.login(name, keycloak_url, realm, mode="device" if device else "browser")
+            token_responses[resource] = auth_client.access_token(name)
             print_success(f"Logged in: {scope.description}")
 
         if any(resource == "git" for _, resource, _ in scopes):
@@ -432,35 +397,14 @@ def login(realm, keycloak_url, identifier, device, scope_name):
             )
         if any(resource == "packages" for _, resource, _ in scopes):
             PACKAGE_HOST = "git.itlusions.com"
-            try:
-                import itlc_packages_auth  # noqa: F401
-                has_plugin = True
-            except ImportError:
-                has_plugin = False
-            if has_plugin:
-                print_info(
-                    f"'packages-auth' plugin is installed - pip install from {PACKAGE_HOST} "
-                    "just works now, no --index-url needed (keyring supplies a fresh "
-                    "short-lived token per install)"
-                )
-            else:
-                packages_token_response = token_responses.get("packages")
-                print_info(
-                    "For 'pip install' to just work with no manual token copying: "
-                    "itlc plugins install packages-auth, then run this login again"
-                )
-                if packages_token_response:
-                    access_token = packages_token_response['access_token']
-                    expires_in = packages_token_response.get('expires_in', '?')
-                    index_url = (
-                        f"https://itlc:{access_token}@{PACKAGE_HOST}"
-                        "/api/packages/<org>/pypi/simple/"
-                    )
-                    print_info(
-                        f"Without it, right now: pip install <pkg> --index-url {index_url} "
-                        f"(expires in {expires_in}s - re-run 'itlc login --scope packages' "
-                        f"after that)"
-                    )
+            # The pip keyring backend (itlc-packages) lives in itl_controlplane_sdk.auth -
+            # itlc already hard-depends on itl-controlplane-sdk[auth], so it's always present,
+            # no separate plugin install step needed (this used to check for a now-removed
+            # "packages-auth" plugin - see ITL.ControlPlane.CLI.Plugins' own history for why).
+            print_info(
+                f"pip install from {PACKAGE_HOST} just works now, no --index-url needed "
+                "(keyring supplies a fresh short-lived token per install)"
+            )
         print_info("Use 'itlc whoami' to see user info")
     except Exception as exc:
         print_error(str(exc))
@@ -476,28 +420,15 @@ def whoami(scope_name):
     try:
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        _, _, scope = _resolve_scopes(scope_name)[0]
-        auth = InteractiveAuth(
-            keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file
-        )
-        context = auth.get_context()
-        if not context:
-            print_info(
-                f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first."
-            )
+        name, _, _ = _resolve_scopes(scope_name)[0]
+        info = auth_client.identity(name)
+        if not info:
+            print_info(f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first.")
             sys.exit(1)
-        id_token = context.get("id_token")
-        if id_token:
-            parts = id_token.split(".")
-            if len(parts) >= 2:
-                payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=="))
-                click.echo(f"\n{Colors.BOLD}User Information:{Colors.END}\n")
-                click.echo(f"Username: {payload.get('preferred_username', 'N/A')}")
-                click.echo(f"Email:    {payload.get('email', 'N/A')}")
-                click.echo(f"Name:     {payload.get('name', 'N/A')}")
-                click.echo(f"Realm:    {context.get('realm')}")
-        else:
-            print_info("No user information available")
+        click.echo(f"\n{Colors.BOLD}User Information:{Colors.END}\n")
+        click.echo(f"Username: {info['username']}")
+        click.echo(f"Subject:  {info['subject']}")
+        click.echo(f"Issuer:   {info['issuer']}")
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)
@@ -533,11 +464,10 @@ def logout(scope_name):
         keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         realm = os.getenv("KEYCLOAK_REALM", "itlusions")
         for name, _, scope in _resolve_scopes(scope_name):
-            auth = InteractiveAuth(
-                keycloak_url, realm, client_id=scope.client_id, context_file=scope.context_file
-            )
-            auth.clear_context()
-            print_success(f"Logged out: {scope.description}")
+            if auth_client.logout(name):
+                print_success(f"Logged out: {scope.description}")
+            else:
+                print_info(f"Not logged in: {scope.description}")
     except Exception as exc:
         print_error(str(exc))
         sys.exit(1)
@@ -550,89 +480,15 @@ def realm():
     """Manage Keycloak realm/tenant configuration."""
 
 
-@realm.command("list")
-def realm_list():
-    """List realms where you are authenticated."""
-    try:
-        keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        realm_name = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, realm_name)
-        realms = auth.list_realms()
-        if realms:
-            click.echo(f"\n{Colors.BOLD}Authenticated Realms:{Colors.END}\n")
-            context = auth.get_context()
-            for r in realms:
-                is_current = context and context.get("realm") == r
-                marker = f"{Colors.GREEN}*{Colors.END} " if is_current else "  "
-                click.echo(f"{marker}{r}")
-        else:
-            print_info("Not authenticated. Run 'itlc login' first.")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
-
-
-@realm.command("discover")
-@click.option("--server", help="Keycloak server URL")
-def realm_discover(server):
-    """Discover available realms on Keycloak server."""
-    try:
-        keycloak_url = server or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        current_realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, current_realm)
-        discovered = auth.discover_realms(keycloak_url)
-        if discovered:
-            click.echo(f"\n{Colors.BOLD}Discovered Realms on {keycloak_url}:{Colors.END}\n")
-            context = auth.get_context()
-            current_realm_name = context.get("realm") if context else None
-            for realm_info in discovered:
-                name = realm_info["name"]
-                is_current = name == current_realm_name
-                marker = f"{Colors.GREEN}* {Colors.END}" if is_current else "  "
-                suffix = f" {Colors.GREEN}(authenticated){Colors.END}" if is_current else ""
-                click.echo(f"{marker}{name}{suffix}")
-            print_info(f"Found {len(discovered)} realm(s)")
-        else:
-            print_info(f"No realms discovered on {keycloak_url}")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
-
-
-@realm.command("set")
-@click.argument("realm_name")
-def realm_set(realm_name):
-    """Set default realm/tenant."""
-    try:
-        keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        current_realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, current_realm)
-        if auth.set_realm(realm_name):
-            print_success(f"Default realm set to: {realm_name}")
-        else:
-            sys.exit(1)
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
-
-
 @realm.command("show")
 def realm_show():
-    """Show current realm/tenant."""
-    try:
-        keycloak_url = os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        current_realm = os.getenv("KEYCLOAK_REALM", "itlusions")
-        auth = InteractiveAuth(keycloak_url, current_realm)
-        context = auth.get_context()
-        if context:
-            click.echo(f"\n{Colors.BOLD}Current Realm:{Colors.END}\n")
-            click.echo(f"Realm:        {context.get('realm')}")
-            click.echo(f"Keycloak URL: {context.get('keycloak_url')}")
-        else:
-            print_info("Not logged in. Run 'itlc login' first.")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+    """Show the issuer of the current login."""
+    name, _, _ = _resolve_scopes(None)[0]
+    info = auth_client.identity(name)
+    if not info:
+        print_info("Not logged in. Run 'itlc login' first.")
+        return
+    click.echo(f"Issuer: {info['issuer']}")
 
 
 # ── git group (Forgejo push access via short-lived Keycloak tokens) ────────────
@@ -716,9 +572,8 @@ cli.add_command(managementgroup)
 # ── plugins group ───────────────────────────────────────────────────────────
 #
 # itlc has no built-in knowledge of any specific plugin (arm/policy/seed/anything else) - each
-# is an independently-versioned package in https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins
-# (mirrors spotinfo-cli-plugins for spot-cli), discovered purely via the "itlc.plugins" entry
-# point once installed. See plugin_manager.py.
+# is an independently-versioned package in https://git.itlusions.com/ITlusions/ITL.ControlPlane.CLI.Plugins,
+# discovered purely via the "itlc.plugins" entry point once installed. See plugin_manager.py.
 
 @cli.group()
 def plugins():
