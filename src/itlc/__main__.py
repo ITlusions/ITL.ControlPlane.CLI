@@ -13,18 +13,38 @@ Usage:
 import base64
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime
 from typing import Optional
 
 import click
 
-from . import __version__, plugin_manager
+from . import __version__, plugin_manager, webfinger
 from .cluster_commands import cluster
 from .core_commands import location, managementgroup, resourcegroup, subscription, tenant
 from .interactive_auth import InteractiveAuth
 from .keycloak_client import KeycloakClient
 from .token_cache import token_cache
+
+
+def _auto_identifier() -> Optional[str]:
+    """Best-effort identifier for WebFinger discovery, with no extra setup for anyone who
+    already has git configured: ITLC_IDENTIFIER env var first, then `git config user.email` -
+    the same email most developers already have set for commits. Returns None (not raises) on
+    any failure, same fail-safe contract as the rest of webfinger.py - the caller falls back to
+    the hardcoded defaults exactly as if nothing here existed."""
+    env_value = os.getenv("ITLC_IDENTIFIER")
+    if env_value:
+        return env_value
+    try:
+        result = subprocess.run(
+            ["git", "config", "user.email"], capture_output=True, text=True, timeout=2
+        )
+        email = result.stdout.strip()
+        return email or None
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 # ── ASCII banner ──────────────────────────────────────────────────────────────
 
@@ -346,13 +366,20 @@ def _resolve_scopes(scope_name: Optional[str]) -> list:
 @cli.command()
 @click.option("--realm", help="Realm to login to")
 @click.option("--keycloak-url", help="Keycloak URL")
+@click.option(
+    "--identifier", default=None,
+    help="Email-like identifier (user@org.com) for WebFinger issuer discovery - only used if "
+    "ITLC_WEBFINGER_ENABLED is set and --realm/--keycloak-url aren't. Auto-detected from "
+    "ITLC_IDENTIFIER or `git config user.email` when not given, so this never needs typing on "
+    "a machine that already has git configured.",
+)
 @click.option("--device", is_flag=True, help="Use device code login (no local browser needed)")
 @click.option(
     "--scope", "scope_name", default=None,
     help="What to log into: 'controlplane' (default), 'git' (git push, no PAT), "
     "'packages' (pip install, no PAT), or 'all'.",
 )
-def login(realm, keycloak_url, device, scope_name):
+def login(realm, keycloak_url, identifier, device, scope_name):
     """Interactive login with browser (Azure CLI-style), or device code with --device.
 
     \b
@@ -367,8 +394,20 @@ def login(realm, keycloak_url, device, scope_name):
     and is how a resource with more than one action (none exist yet) would be addressed.
     """
     try:
-        keycloak_url = keycloak_url or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
-        realm = realm or os.getenv("KEYCLOAK_REALM", "itlusions")
+        # Explicit --realm/--keycloak-url always win. Otherwise, when WebFinger discovery is
+        # enabled, try it with whatever identifier we have (given or auto-detected) before
+        # falling through to the same hardcoded/env defaults as before - a disabled flag, a
+        # missing identifier, or a failed lookup all land here exactly like today.
+        discovered = None
+        if not realm and not keycloak_url and webfinger.is_enabled():
+            identifier = identifier or _auto_identifier()
+            if identifier:
+                discovered = webfinger.discover_keycloak_url_and_realm(identifier)
+                if discovered:
+                    print_info(f"WebFinger: discovered issuer for {identifier} -> {discovered[0]}/realms/{discovered[1]}")
+
+        keycloak_url = keycloak_url or (discovered[0] if discovered else None) or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
+        realm = realm or (discovered[1] if discovered else None) or os.getenv("KEYCLOAK_REALM", "itlusions")
         scopes = _resolve_scopes(scope_name)
 
         token_responses = {}

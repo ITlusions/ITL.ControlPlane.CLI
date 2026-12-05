@@ -8,13 +8,15 @@ in the first place? Only useful once more than one organization's Keycloak realm
 
 ## How it works
 
-Enable it, then pass an identifier wherever a `KeycloakClient` is constructed with one
-available (today: nowhere in the CLI command surface by default - this is the underlying
-mechanism, not yet wired to a specific `itlc login` flag):
-
 ```bash
 export ITLC_WEBFINGER_ENABLED=true
+itlc login
 ```
+
+That's the whole setup on a machine that already has `git config user.email` set - `itlc login`
+auto-detects an identifier (in order: `--identifier` flag, `ITLC_IDENTIFIER` env var, `git
+config user.email`) and only even attempts discovery when none of `--realm`/`--keycloak-url`
+were given explicitly. Nothing to type beyond the one env var for the common case.
 
 `itlc.webfinger.discover_keycloak_url_and_realm("user@partner-org.com")` then does:
 
