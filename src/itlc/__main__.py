@@ -559,6 +559,121 @@ def configure_oidc(python_only, cluster_name, server, no_test):
         sys.exit(1)
 
 
+# ── trust group ───────────────────────────────────────────────────────────────
+
+@cli.group()
+def trust():
+    """CA-certificate trust discovery via WebFinger - see ITLC_WEBFINGER_ENABLED."""
+
+
+@trust.command("fetch-ca")
+@click.option(
+    "--identifier",
+    default="itlc@itlusions.nl",
+    show_default=True,
+    help="Identifier to discover CA certs for - only the domain part matters.",
+)
+@click.option(
+    "--out-dir",
+    default=None,
+    help="Where to save the fetched .pem files (default: ~/.itl/trust/).",
+)
+def trust_fetch_ca(identifier, out_dir):
+    """Fetch this org's published CA certificate(s) via WebFinger and save them locally.
+
+    \b
+    Requires ITLC_WEBFINGER_ENABLED=true (see 'itlc realm show'/docs/authentication/
+    WEBFINGER_DISCOVERY.md) - same opt-in flag issuer discovery already uses. Up to three
+    certs can come back: "current" (today's actual trust anchor - use this one unless told
+    otherwise), "offline-root" and "offline-subroot-chain" (a new chain published ahead of an
+    upcoming rotation - informational until that cutover happens, not yet the active trust
+    anchor).
+    """
+    import requests
+    from pathlib import Path
+
+    if not webfinger.is_enabled():
+        print_error(f"WebFinger discovery is disabled - set {webfinger.ENABLED_ENV}=true first.")
+        sys.exit(1)
+
+    certs = webfinger.discover_ca_certs(identifier)
+    if not certs:
+        print_error(f"No CA certificates discovered for {identifier!r}.")
+        sys.exit(1)
+
+    target_dir = Path(out_dir) if out_dir else Path.home() / ".itl" / "trust"
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    for label, href in certs.items():
+        try:
+            response = requests.get(href, timeout=webfinger.REQUEST_TIMEOUT_SECONDS)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            print_error(f"{label}: failed to download {href}: {exc}")
+            continue
+        dest = target_dir / f"{label}.pem"
+        dest.write_text(response.text)
+        note = " (active trust anchor today)" if label == "current" else " (upcoming, not yet active)"
+        print_success(f"{label}{note} -> {dest}")
+
+
+@trust.command("install-ca")
+@click.option(
+    "--label",
+    default="current",
+    show_default=True,
+    type=click.Choice(["current", "offline-root", "offline-subroot-chain"]),
+    help="Which already-fetched cert to install. Only 'current' (today's actual active trust "
+    "anchor) is the default - installing an 'offline-*' one trusts it ahead of its real "
+    "cutover, which is a deliberate separate choice, not something that happens automatically "
+    "alongside 'current'.",
+)
+@click.option(
+    "--cert-dir",
+    default=None,
+    help="Directory holding the fetched .pem files (default: ~/.itl/trust/, same as "
+    "'itlc trust fetch-ca' writes to).",
+)
+@click.option("--yes", "-y", is_flag=True, help="Skip the confirmation prompt.")
+def trust_install_ca(label, cert_dir, yes):
+    """Install an already-fetched CA certificate into this machine's OS trust store.
+
+    \b
+    This grants SYSTEM-WIDE trust: anything signed under the installed certificate is trusted
+    for TLS on this machine afterward, for every application, not just itlc. Only do this for
+    a root you've actually verified - e.g. against https://itlusions.nl/trust-certificates or
+    an independently-confirmed fingerprint - never because a WebFinger lookup merely claims it.
+
+    Run 'itlc trust fetch-ca' first if you haven't already; this command only installs a
+    cert that's already been downloaded, it never fetches on its own.
+    """
+    from pathlib import Path
+
+    source_dir = Path(cert_dir) if cert_dir else Path.home() / ".itl" / "trust"
+    pem_path = source_dir / f"{label}.pem"
+    if not pem_path.is_file():
+        print_error(
+            f"{pem_path} not found - run 'itlc trust fetch-ca' first "
+            f"(add --out-dir {source_dir} if you fetched elsewhere)."
+        )
+        sys.exit(1)
+
+    anchor_note = "the active trust anchor used for TLS today" if label == "current" else (
+        "an UPCOMING root, not yet the active trust anchor - installing it now trusts it ahead "
+        "of its real cutover"
+    )
+    print_info(f"About to install '{label}' ({pem_path}) - {anchor_note}.")
+    print_info("This adds it to this machine's SYSTEM-WIDE trust store, for every application.")
+    if not yes:
+        click.confirm("Continue?", abort=True)
+
+    success, message = webfinger.install_ca_cert(pem_path)
+    if not success:
+        print_error(message)
+        sys.exit(1)
+    print_success(message)
+
+
 # ── Wire core command groups ──────────────────────────────────────────────────
 
 cli.add_command(cluster)
