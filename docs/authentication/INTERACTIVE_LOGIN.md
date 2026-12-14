@@ -235,18 +235,13 @@ By default, the CLI uses client ID `itl-cli`. To use a different client:
    - Add redirect URI: `http://localhost:8765/callback`
    - Enable PKCE
 
-2. **Use custom client** (future feature):
-   ```bash
-   itlc login --client-id=my-custom-cli
-   ```
+2. **Use a custom client**: not supported. `itlc login` has no `--client-id` option and
+   always uses the built-in client.
 
 ### Different Callback Port
 
-If port 8765 is in use, the CLI will fail. Future feature:
-
-```bash
-itlc login --callback-port=9000
-```
+If port 8765 is in use, the CLI will fail. There is no `--callback-port` option yet; free the
+port and run `itlc login` again.
 
 ### Token Refresh
 

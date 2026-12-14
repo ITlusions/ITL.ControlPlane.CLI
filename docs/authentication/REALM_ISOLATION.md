@@ -263,21 +263,10 @@ itlc login
 # All commands in this terminal use staging
 ```
 
-### Option 3: Profile-Based (Future Enhancement)
+### Named profiles are not implemented
 
-Future versions may support named profiles:
-
-```bash
-# Not yet implemented - future concept
-itlc login --profile production
-itlc login --profile staging
-
-# Output:
-# production (active)
-# staging
-
-itlc --profile staging get-token
-```
+itlc has no `--profile` option and no profile list. Pick the realm for each login with
+`--realm` (and `--keycloak-url`), as in the options above.
 
 ## Troubleshooting Realm Access
 
@@ -382,10 +371,10 @@ A: Use service accounts with scripting:
 ```bash
 #!/bin/bash
 for realm in production staging development; do
-  export KEYCLOAK_REALM=$realm
-  itlc login --non-interactive
-  itlc get-token | save-to-vault $realm
-  itlc logout
+  TOKEN=$(itlc get-token --realm "$realm" --client-id "svc-$realm" \
+    --client-secret-file "$HOME/.itl/$realm.secret" --output=token)
+  # use $TOKEN for this realm, then drop it
+  unset TOKEN
 done
 ```
 

@@ -185,22 +185,17 @@ itlc --version
 
 ### Login Issues
 ```bash
-# Clear cache
-
 # Try device code flow (headless)
 itlc login --device
-
-# Check logs
-itlc login --debug
 ```
 
 ### Token Issues
 ```bash
 # Inspect the login session's token without putting it on the command line
-itlc get-token --output=token | itlc inspect - --decode
+itlc get-token --resource controlplane --output=token | itlc inspect --token-stdin --decode
 
 # Validate it (the token is read from stdin)
-itlc get-token --output=token | itlc introspect -
+itlc get-token --resource controlplane --output=token | itlc introspect --token-stdin --client-id=<id> --client-secret-file <path>
 
 # Refresh token
 itlc logout
