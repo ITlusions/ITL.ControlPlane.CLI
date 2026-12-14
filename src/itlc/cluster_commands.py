@@ -6,6 +6,7 @@ import sys
 import click
 
 from .clusters import ClustersManager
+from .exit_codes import EXIT_FAILURE, EXIT_NOT_FOUND, EXIT_USAGE
 from .ui import Colors, paint, print_error, print_info, print_success  # noqa: F401
 
 
@@ -69,7 +70,7 @@ def cluster_list():
         
     except Exception as e:
         print_error(f"Failed to list clusters: {str(e)}")
-        sys.exit(1)
+        sys.exit(EXIT_FAILURE)
 
 
 @cluster.command(name='add')
@@ -94,7 +95,7 @@ def cluster_add(name: str, server: str, environment: str, location: str):
             print_error(f"Cluster name '{name}' conflicts with reserved OIDC context names")
             print_error(f"Reserved names: {', '.join(sorted(clusters_mgr.reserved_contexts))}")
             print_info("Use a different name for your cluster")
-            sys.exit(1)
+            sys.exit(EXIT_USAGE)
         
         clusters_mgr.add_cluster(name, server, environment, location)
         
@@ -108,10 +109,10 @@ def cluster_add(name: str, server: str, environment: str, location: str):
         
     except ValueError as e:
         print_error(str(e))
-        sys.exit(1)
+        sys.exit(EXIT_USAGE)
     except Exception as e:
         print_error(f"Failed to register cluster: {str(e)}")
-        sys.exit(1)
+        sys.exit(EXIT_FAILURE)
 
 
 @cluster.command(name='remove')
@@ -131,11 +132,11 @@ def cluster_remove(name: str):
             print_success(f"Cluster '{name}' has been unregistered")
         else:
             print_error(f"Cluster '{name}' not found")
-            sys.exit(1)
+            sys.exit(EXIT_NOT_FOUND)
             
     except Exception as e:
         print_error(f"Failed to unregister cluster: {str(e)}")
-        sys.exit(1)
+        sys.exit(EXIT_FAILURE)
 
 
 @cluster.command(name='validate')
@@ -167,7 +168,7 @@ def cluster_validate():
                 click.echo(f"  FAIL: {name} (conflicts with OIDC context)")
             reserved = ', '.join(sorted(clusters_mgr.reserved_contexts))
             print_info(f"\nReserved context names: {reserved}")
-            sys.exit(1)
+            sys.exit(EXIT_FAILURE)
         else:
             print_success(f"All {len(clusters)} cluster(s) have valid names")
             for c in clusters:
@@ -175,4 +176,4 @@ def cluster_validate():
             
     except Exception as e:
         print_error(f"Validation failed: {str(e)}")
-        sys.exit(1)
+        sys.exit(EXIT_FAILURE)

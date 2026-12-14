@@ -56,19 +56,15 @@ def tenant_create(name, display_name, domain, location, tag, api_url, token, out
         tags=tags
     )
     
-    if result:
-        print_success(f"Tenant '{name}' created successfully")
-        if output == 'json':
-            print_json(result)
-        elif output == 'id':
-            click.echo(result.get('id', ''))
-        else:
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Name: {result.get('name')}")
-            click.echo(f"  Domain: {result.get('properties', {}).get('domain', 'N/A')}")
+    print_success(f"Tenant '{name}' created successfully")
+    if output == 'json':
+        print_json(result)
+    elif output == 'id':
+        click.echo(result.get('id', ''))
     else:
-        print_error("Failed to create tenant")
-        raise click.Abort()
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Name: {result.get('name')}")
+        click.echo(f"  Domain: {result.get('properties', {}).get('domain', 'N/A')}")
 
 
 @tenant.command('list')
@@ -80,24 +76,21 @@ def tenant_list(api_url, token, output):
     client = get_client(api_url, token)
     result = client.list_tenants()
     
-    if result:
-        # Support both 'value' (ARM) and 'resources' (SDK) keys
-        tenants = (
-            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
-        )
-        if output == 'json':
-            print_json(result)
-        else:
-            click.echo(f"\nFound {len(tenants)} tenant(s):\n")
-            for tenant in tenants:
-                click.echo(f"  • {tenant.get('name')} ({tenant.get('id')})")
-                props = tenant.get('properties', {})
-                if 'domain' in props:
-                    click.echo(f"    Domain: {props['domain']}")
-                if 'display_name' in props:
-                    click.echo(f"    Display Name: {props['display_name']}")
+    # Support both 'value' (ARM) and 'resources' (SDK) keys
+    tenants = (
+        result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+    )
+    if output == 'json':
+        print_json(result)
     else:
-        print_error("Failed to list tenants")
+        click.echo(f"\nFound {len(tenants)} tenant(s):\n")
+        for tenant in tenants:
+            click.echo(f"  • {tenant.get('name')} ({tenant.get('id')})")
+            props = tenant.get('properties', {})
+            if 'domain' in props:
+                click.echo(f"    Domain: {props['domain']}")
+            if 'display_name' in props:
+                click.echo(f"    Display Name: {props['display_name']}")
 
 
 @tenant.command('get')
@@ -110,18 +103,15 @@ def tenant_get(tenant_id, api_url, token, output):
     client = get_client(api_url, token)
     result = client.get_tenant(tenant_id)
     
-    if result:
-        if output == 'json':
-            print_json(result)
-        else:
-            click.echo(f"\nTenant: {result.get('name')}")
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Location: {result.get('location')}")
-            if 'properties' in result:
-                for key, value in result['properties'].items():
-                    click.echo(f"  {key}: {value}")
+    if output == 'json':
+        print_json(result)
     else:
-        print_error(f"Tenant '{tenant_id}' not found")
+        click.echo(f"\nTenant: {result.get('name')}")
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Location: {result.get('location')}")
+        if 'properties' in result:
+            for key, value in result['properties'].items():
+                click.echo(f"  {key}: {value}")
 
 
 @tenant.command('delete')
@@ -135,13 +125,9 @@ def tenant_delete(tenant_id, api_url, token, yes):
         click.confirm(f"Are you sure you want to delete tenant '{tenant_id}'?", abort=True)
     
     client = get_client(api_url, token)
-    result = client.delete_tenant(tenant_id)
+    client.delete_tenant(tenant_id)
     
-    if result:
-        print_success(f"Tenant '{tenant_id}' deleted successfully")
-    else:
-        print_error("Failed to delete tenant")
-        raise click.Abort()
+    print_success(f"Tenant '{tenant_id}' deleted successfully")
 
 
 # ==================== SUBSCRIPTION COMMANDS ====================
@@ -181,19 +167,15 @@ def subscription_create(
         tags=tags
     )
     
-    if result:
-        print_success(f"Subscription '{name}' created successfully")
-        if output == 'json':
-            print_json(result)
-        elif output == 'id':
-            click.echo(result.get('id', ''))
-        else:
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Display Name: {result.get('properties', {}).get('displayName', 'N/A')}")
-            click.echo(f"  State: {result.get('properties', {}).get('state', 'N/A')}")
+    print_success(f"Subscription '{name}' created successfully")
+    if output == 'json':
+        print_json(result)
+    elif output == 'id':
+        click.echo(result.get('id', ''))
     else:
-        print_error("Failed to create subscription")
-        raise click.Abort()
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Display Name: {result.get('properties', {}).get('displayName', 'N/A')}")
+        click.echo(f"  State: {result.get('properties', {}).get('state', 'N/A')}")
 
 
 @subscription.command('list')
@@ -206,23 +188,20 @@ def subscription_list(tenant_id, api_url, token, output):
     client = get_client(api_url, token)
     result = client.list_subscriptions(tenant_id=tenant_id)
     
-    if result:
-        # Support both 'value' (ARM) and 'resources' (SDK) keys
-        subscriptions = (
-            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
-        )
-        if output == 'json':
-            print_json(result)
-        else:
-            click.echo(f"\nFound {len(subscriptions)} subscription(s):\n")
-            for sub in subscriptions:
-                props = sub.get('properties', {})
-                click.echo(f"  • {sub.get('name')} ({sub.get('id')})")
-                display_name = props.get('display_name', props.get('displayName', 'N/A'))
-                click.echo(f"    Display Name: {display_name}")
-                click.echo(f"    State: {props.get('state', 'N/A')}")
+    # Support both 'value' (ARM) and 'resources' (SDK) keys
+    subscriptions = (
+        result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+    )
+    if output == 'json':
+        print_json(result)
     else:
-        print_error("Failed to list subscriptions")
+        click.echo(f"\nFound {len(subscriptions)} subscription(s):\n")
+        for sub in subscriptions:
+            props = sub.get('properties', {})
+            click.echo(f"  • {sub.get('name')} ({sub.get('id')})")
+            display_name = props.get('display_name', props.get('displayName', 'N/A'))
+            click.echo(f"    Display Name: {display_name}")
+            click.echo(f"    State: {props.get('state', 'N/A')}")
 
 
 @subscription.command('get')
@@ -235,18 +214,15 @@ def subscription_get(subscription_id, api_url, token, output):
     client = get_client(api_url, token)
     result = client.get_subscription(subscription_id)
     
-    if result:
-        if output == 'json':
-            print_json(result)
-        else:
-            props = result.get('properties', {})
-            click.echo(f"\nSubscription: {result.get('name')}")
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
-            click.echo(f"  State: {props.get('state', 'N/A')}")
-            click.echo(f"  Location: {result.get('location')}")
+    if output == 'json':
+        print_json(result)
     else:
-        print_error(f"Subscription '{subscription_id}' not found")
+        props = result.get('properties', {})
+        click.echo(f"\nSubscription: {result.get('name')}")
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
+        click.echo(f"  State: {props.get('state', 'N/A')}")
+        click.echo(f"  Location: {result.get('location')}")
 
 
 @subscription.command('delete')
@@ -262,13 +238,9 @@ def subscription_delete(subscription_id, api_url, token, yes):
         )
     
     client = get_client(api_url, token)
-    result = client.delete_subscription(subscription_id)
+    client.delete_subscription(subscription_id)
     
-    if result:
-        print_success(f"Subscription '{subscription_id}' deleted successfully")
-    else:
-        print_error("Failed to delete subscription")
-        raise click.Abort()
+    print_success(f"Subscription '{subscription_id}' deleted successfully")
 
 
 # ==================== RESOURCE GROUP COMMANDS ====================
@@ -306,20 +278,16 @@ def resourcegroup_create(
         tags=tags
     )
     
-    if result:
-        print_success(f"Resource group '{name}' created successfully")
-        if output == 'json':
-            print_json(result)
-        elif output == 'id':
-            click.echo(result.get('id', ''))
-        else:
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Location: {result.get('location')}")
-            provisioning_state = result.get('properties', {}).get('provisioningState', 'N/A')
-            click.echo(f"  Provisioning State: {provisioning_state}")
+    print_success(f"Resource group '{name}' created successfully")
+    if output == 'json':
+        print_json(result)
+    elif output == 'id':
+        click.echo(result.get('id', ''))
     else:
-        print_error("Failed to create resource group")
-        raise click.Abort()
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Location: {result.get('location')}")
+        provisioning_state = result.get('properties', {}).get('provisioningState', 'N/A')
+        click.echo(f"  Provisioning State: {provisioning_state}")
 
 
 @resourcegroup.command('list')
@@ -332,20 +300,17 @@ def resourcegroup_list(subscription_id, api_url, token, output):
     client = get_client(api_url, token)
     result = client.list_resource_groups(subscription_id=subscription_id)
     
-    if result:
-        # Support both 'value' (ARM) and 'resources' (SDK) keys
-        groups = (
-            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
-        )
-        if output == 'json':
-            print_json(result)
-        else:
-            click.echo(f"\nFound {len(groups)} resource group(s):\n")
-            for rg in groups:
-                click.echo(f"  • {rg.get('name')} ({rg.get('location')})")
-                click.echo(f"    ID: {rg.get('id')}")
+    # Support both 'value' (ARM) and 'resources' (SDK) keys
+    groups = (
+        result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+    )
+    if output == 'json':
+        print_json(result)
     else:
-        print_error("Failed to list resource groups")
+        click.echo(f"\nFound {len(groups)} resource group(s):\n")
+        for rg in groups:
+            click.echo(f"  • {rg.get('name')} ({rg.get('location')})")
+            click.echo(f"    ID: {rg.get('id')}")
 
 
 @resourcegroup.command('get')
@@ -359,21 +324,18 @@ def resourcegroup_get(subscription_id, name, api_url, token, output):
     client = get_client(api_url, token)
     result = client.get_resource_group(subscription_id, name)
     
-    if result:
-        if output == 'json':
-            print_json(result)
-        else:
-            props = result.get('properties', {})
-            click.echo(f"\nResource Group: {result.get('name')}")
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Location: {result.get('location')}")
-            click.echo(f"  Provisioning State: {props.get('provisioningState', 'N/A')}")
-            if tags := result.get('tags'):
-                click.echo("  Tags:")
-                for key, value in tags.items():
-                    click.echo(f"    {key}: {value}")
+    if output == 'json':
+        print_json(result)
     else:
-        print_error(f"Resource group '{name}' not found")
+        props = result.get('properties', {})
+        click.echo(f"\nResource Group: {result.get('name')}")
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Location: {result.get('location')}")
+        click.echo(f"  Provisioning State: {props.get('provisioningState', 'N/A')}")
+        if tags := result.get('tags'):
+            click.echo("  Tags:")
+            for key, value in tags.items():
+                click.echo(f"    {key}: {value}")
 
 
 @resourcegroup.command('delete')
@@ -388,13 +350,9 @@ def resourcegroup_delete(subscription_id, name, api_url, token, yes):
         click.confirm(f"Are you sure you want to delete resource group '{name}'?", abort=True)
     
     client = get_client(api_url, token)
-    result = client.delete_resource_group(subscription_id, name)
+    client.delete_resource_group(subscription_id, name)
     
-    if result:
-        print_success(f"Resource group '{name}' deleted successfully")
-    else:
-        print_error("Failed to delete resource group")
-        raise click.Abort()
+    print_success(f"Resource group '{name}' deleted successfully")
 
 
 # ==================== LOCATION COMMANDS ====================
@@ -414,20 +372,17 @@ def location_list(api_url, token, output):
     client = get_client(api_url, token)
     result = client.list_locations()
     
-    if result:
-        # Handle both 'resources' and 'value' keys for backward compatibility
-        locations = result.get('resources', result.get('value', []))
-        if output == 'json':
-            print_json(locations)
-        else:
-            click.echo(f"\nFound {len(locations)} location(s):\n")
-            for loc in locations:
-                props = loc.get('properties', {})
-                click.echo(f"  • {loc.get('name')}")
-                click.echo(f"    Display Name: {props.get('display_name', 'N/A')}")
-                click.echo(f"    Region: {props.get('region', 'N/A')}")
+    # Handle both 'resources' and 'value' keys for backward compatibility
+    locations = result.get('resources', result.get('value', []))
+    if output == 'json':
+        print_json(locations)
     else:
-        print_error("Failed to list locations")
+        click.echo(f"\nFound {len(locations)} location(s):\n")
+        for loc in locations:
+            props = loc.get('properties', {})
+            click.echo(f"  • {loc.get('name')}")
+            click.echo(f"    Display Name: {props.get('display_name', 'N/A')}")
+            click.echo(f"    Region: {props.get('region', 'N/A')}")
 
 
 @location.command('get')
@@ -440,19 +395,16 @@ def location_get(location_name, api_url, token, output):
     client = get_client(api_url, token)
     result = client.get_location(location_name)
     
-    if result:
-        if output == 'json':
-            print_json(result)
-        else:
-            props = result.get('properties', {})
-            click.echo(f"\nLocation: {result.get('name')}")
-            click.echo(f"  Display Name: {props.get('display_name', 'N/A')}")
-            click.echo(f"  Region: {props.get('region', 'N/A')}")
-            click.echo(f"  Type: {props.get('location_type', 'N/A')}")
-            if coords := props.get('latitude'):
-                click.echo(f"  Coordinates: {coords}, {props.get('longitude', 'N/A')}")
+    if output == 'json':
+        print_json(result)
     else:
-        print_error(f"Location '{location_name}' not found")
+        props = result.get('properties', {})
+        click.echo(f"\nLocation: {result.get('name')}")
+        click.echo(f"  Display Name: {props.get('display_name', 'N/A')}")
+        click.echo(f"  Region: {props.get('region', 'N/A')}")
+        click.echo(f"  Type: {props.get('location_type', 'N/A')}")
+        if coords := props.get('latitude'):
+            click.echo(f"  Coordinates: {coords}, {props.get('longitude', 'N/A')}")
 
 
 @location.command('create')
@@ -483,21 +435,17 @@ def location_create(
         longitude=longitude
     )
     
-    if result:
-        print_success(f"Location '{name}' created successfully")
-        if output == 'json':
-            print_json(result)
-        elif output == 'id':
-            click.echo(result.get('id', ''))
-        else:
-            props = result.get('properties', {})
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Name: {result.get('name')}")
-            click.echo(f"  Display Name: {props.get('display_name', 'N/A')}")
-            click.echo(f"  Region: {props.get('region', 'N/A')}")
+    print_success(f"Location '{name}' created successfully")
+    if output == 'json':
+        print_json(result)
+    elif output == 'id':
+        click.echo(result.get('id', ''))
     else:
-        print_error("Failed to create location")
-        raise click.Abort()
+        props = result.get('properties', {})
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Name: {result.get('name')}")
+        click.echo(f"  Display Name: {props.get('display_name', 'N/A')}")
+        click.echo(f"  Region: {props.get('region', 'N/A')}")
 
 
 @location.command('delete')
@@ -511,13 +459,9 @@ def location_delete(location_name, api_url, token, yes):
         click.confirm(f"Are you sure you want to delete location '{location_name}'?", abort=True)
     
     client = get_client(api_url, token)
-    result = client.delete_location(location_name)
+    client.delete_location(location_name)
     
-    if result:
-        print_success(f"Location '{location_name}' deleted successfully")
-    else:
-        print_error("Failed to delete location")
-        raise click.Abort()
+    print_success(f"Location '{location_name}' deleted successfully")
 
 
 # ==================== MANAGEMENT GROUP COMMANDS ====================
@@ -547,21 +491,17 @@ def managementgroup_create(name, display_name, parent_id, tenant_id, api_url, to
         tenant_id=tenant_id
     )
     
-    if result:
-        print_success(f"Management group '{name}' created successfully")
-        if output == 'json':
-            print_json(result)
-        elif output == 'id':
-            click.echo(result.get('id', ''))
-        else:
-            props = result.get('properties', {})
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Name: {result.get('name')}")
-            click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
-            click.echo(f"  Parent: {props.get('parent_id', 'N/A')}")
+    print_success(f"Management group '{name}' created successfully")
+    if output == 'json':
+        print_json(result)
+    elif output == 'id':
+        click.echo(result.get('id', ''))
     else:
-        print_error("Failed to create management group")
-        raise click.Abort()
+        props = result.get('properties', {})
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Name: {result.get('name')}")
+        click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
+        click.echo(f"  Parent: {props.get('parent_id', 'N/A')}")
 
 
 @managementgroup.command('list')
@@ -573,23 +513,20 @@ def managementgroup_list(api_url, token, output):
     client = get_client(api_url, token)
     result = client.list_management_groups()
     
-    if result:
-        # Support both 'value' (ARM) and 'resources' (SDK) keys
-        groups = (
-            result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
-        )
-        if output == 'json':
-            print_json(result)
-        else:
-            click.echo(f"\nFound {len(groups)} management group(s):\n")
-            for mg in groups:
-                props = mg.get('properties', {})
-                click.echo(f"  • {mg.get('name')}")
-                click.echo(f"    Display Name: {props.get('displayName', 'N/A')}")
-                if props.get('parent_id'):
-                    click.echo(f"    Parent: {props.get('parent_id')}")
+    # Support both 'value' (ARM) and 'resources' (SDK) keys
+    groups = (
+        result.get('value', result.get('resources', [])) if isinstance(result, dict) else result
+    )
+    if output == 'json':
+        print_json(result)
     else:
-        print_error("Failed to list management groups")
+        click.echo(f"\nFound {len(groups)} management group(s):\n")
+        for mg in groups:
+            props = mg.get('properties', {})
+            click.echo(f"  • {mg.get('name')}")
+            click.echo(f"    Display Name: {props.get('displayName', 'N/A')}")
+            if props.get('parent_id'):
+                click.echo(f"    Parent: {props.get('parent_id')}")
 
 
 @managementgroup.command('get')
@@ -602,20 +539,17 @@ def managementgroup_get(name, api_url, token, output):
     client = get_client(api_url, token)
     result = client.get_management_group(name)
     
-    if result:
-        if output == 'json':
-            print_json(result)
-        else:
-            props = result.get('properties', {})
-            click.echo(f"\nManagement Group: {result.get('name')}")
-            click.echo(f"  ID: {result.get('id')}")
-            click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
-            if props.get('parent_id'):
-                click.echo(f"  Parent: {props.get('parent_id')}")
-            if props.get('tenant_id'):
-                click.echo(f"  Tenant: {props.get('tenant_id')}")
+    if output == 'json':
+        print_json(result)
     else:
-        print_error(f"Management group '{name}' not found")
+        props = result.get('properties', {})
+        click.echo(f"\nManagement Group: {result.get('name')}")
+        click.echo(f"  ID: {result.get('id')}")
+        click.echo(f"  Display Name: {props.get('displayName', 'N/A')}")
+        if props.get('parent_id'):
+            click.echo(f"  Parent: {props.get('parent_id')}")
+        if props.get('tenant_id'):
+            click.echo(f"  Tenant: {props.get('tenant_id')}")
 
 
 @managementgroup.command('delete')
@@ -629,11 +563,7 @@ def managementgroup_delete(name, api_url, token, yes):
         click.confirm(f"Are you sure you want to delete management group '{name}'?", abort=True)
     
     client = get_client(api_url, token)
-    result = client.delete_management_group(name)
+    client.delete_management_group(name)
     
-    if result:
-        print_success(f"Management group '{name}' deleted successfully")
-    else:
-        print_error("Failed to delete management group")
-        raise click.Abort()
+    print_success(f"Management group '{name}' deleted successfully")
 

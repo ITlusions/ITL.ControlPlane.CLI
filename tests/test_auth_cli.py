@@ -27,7 +27,7 @@ def test_symbol_keeps_glyph_on_a_unicode_console():
 def test_whoami_without_login_exits_with_failure():
     """whoami tells the user to log in and exits non-zero when there is no session."""
     result = CliRunner().invoke(cli_main.cli, ["whoami"])
-    assert result.exit_code == 1
+    assert result.exit_code == 4  # EXIT_AUTH
     assert "Not logged in" in result.output
 
 

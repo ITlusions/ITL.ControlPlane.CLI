@@ -32,7 +32,15 @@ from .credential_input import (
     read_stdin_token,
     token_stdin_option,
 )
-from .exit_codes import EXIT_CODE_HELP, EXIT_FAILURE, EXIT_NETWORK, EXIT_NOT_FOUND, EXIT_USAGE
+from .errors import AuthError, ItlcError
+from .exit_codes import (
+    EXIT_AUTH,
+    EXIT_CODE_HELP,
+    EXIT_FAILURE,
+    EXIT_NETWORK,
+    EXIT_NOT_FOUND,
+    EXIT_USAGE,
+)
 from .keycloak_client import KeycloakClient
 from .login_scopes import command_help as _login_command_help
 from .ui import Colors, fail, paint, print_error, print_info, print_success
@@ -76,6 +84,16 @@ def _auto_identifier() -> Optional[str]:
             return value
     return None
 
+class ItlcGroup(click.Group):
+    """Root group. Any ItlcError raised by a subcommand becomes its documented exit code."""
+
+    def invoke(self, ctx: click.Context):
+        try:
+            return super().invoke(ctx)
+        except ItlcError as exc:
+            fail(str(exc), exc.exit_code)
+
+
 # ── ASCII banner ──────────────────────────────────────────────────────────────
 
 ASCII_BANNER = r"""
@@ -96,7 +114,7 @@ def print_banner() -> None:
 
 # ── Root group ────────────────────────────────────────────────────────────────
 
-@click.group(invoke_without_command=True, epilog=EXIT_CODE_HELP)
+@click.group(cls=ItlcGroup, invoke_without_command=True, epilog=EXIT_CODE_HELP)
 @click.option(
     "--insecure-local",
     is_flag=True,
@@ -182,22 +200,21 @@ def get_token(client_id, client_secret_stdin, client_secret_file, resource_name,
     """Get access token for a service account, or (--resource) from an existing login session."""
     if resource_name:
         if client_id or client_secret_stdin or client_secret_file:
-            print_error("--resource cannot be combined with --client-id or the client-secret "
-                        "options - they're two different ways of calling this command.")
-            sys.exit(1)
+            raise click.UsageError(
+                "--resource cannot be combined with --client-id or the client-secret options - "
+                "they're two different ways of calling this command."
+            )
         from .login_scopes import UnknownScopeError, resolve_scope
         try:
             resolved_name, _, scope = resolve_scope(resource_name)
         except UnknownScopeError as exc:
-            print_error(str(exc))
-            sys.exit(1)
+            raise click.UsageError(str(exc)) from exc
         access_token = auth_client.access_token(resolved_name)
         if not access_token:
-            print_error(
+            raise AuthError(
                 f"Not logged in to '{resolved_name}'. "
                 f"Run 'itlc login --scope {resolved_name}' first."
             )
-            sys.exit(1)
         if output == "token":
             click.echo(access_token)
         elif output == "json":
@@ -210,39 +227,34 @@ def get_token(client_id, client_secret_stdin, client_secret_file, resource_name,
             click.echo("Use --output token or --output json to get the value.")
         return
 
-    try:
-        client = KeycloakClient(keycloak_url, realm)
-        client_id = client_id or os.getenv("KEYCLOAK_CLIENT_ID")
-        client_secret = read_client_secret(client_secret_stdin, client_secret_file)
-        if not client_secret:
-            creds = client.get_credentials_from_env()
-            if creds:
-                client_id = client_id or creds["client_id"]
-                client_secret = creds["client_secret"]
-        if not client_id or not client_secret:
-            print_error("No client credentials provided")
-            print_info("Pass --client-id and one of --client-secret-stdin, --client-secret-file, "
-                        "or run in a terminal to be prompted for the secret.")
-            sys.exit(1)
+    client = KeycloakClient(keycloak_url, realm)
+    client_id = client_id or os.getenv("KEYCLOAK_CLIENT_ID")
+    client_secret = read_client_secret(client_secret_stdin, client_secret_file)
+    if not client_secret:
+        creds = client.get_credentials_from_env()
+        if creds:
+            client_id = client_id or creds["client_id"]
+            client_secret = creds["client_secret"]
+    if not client_id or not client_secret:
+        raise click.UsageError(
+            "No client credentials provided. Pass --client-id and one of "
+            "--client-secret-stdin, --client-secret-file, or run in a terminal to be prompted "
+            "for the secret."
+        )
 
-        token_data = client.get_access_token(client_id, client_secret)
-        if not token_data:
-            print_error("Failed to get access token")
-            sys.exit(1)
-        access_token = token_data["access_token"]
+    token_data = client.get_access_token(client_id, client_secret)
+    access_token = token_data["access_token"]
 
-        if output == "token":
-            click.echo(access_token)
-        elif output == "json":
-            click.echo(json.dumps(token_data, indent=2))
-        elif output == "table":
-            print_success("Access token acquired")
-            click.echo(f"Client ID: {client_id}")
-            click.echo(f"Expires In: {token_data.get('expires_in', 'unknown')}s")
-            click.echo("Use --output token or --output json to get the value.")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+    if output == "token":
+        click.echo(access_token)
+    elif output == "json":
+        click.echo(json.dumps(token_data, indent=2))
+    elif output == "table":
+        # Never print any part of the token, not even a prefix.
+        print_success("Access token acquired")
+        click.echo(f"Client ID: {client_id}")
+        click.echo(f"Expires In: {token_data.get('expires_in', 'unknown')}s")
+        click.echo("Use --output token or --output json to get the value.")
 
 
 @cli.command()
@@ -254,33 +266,31 @@ def inspect(token_stdin, decode):
     --decode does not verify the signature; its output is labelled unverified. Use
     'itlc introspect' to ask Keycloak whether a token is active.
     """
+    token = read_stdin_token(token_stdin)
+    if not decode:
+        click.echo(f"Token length: {len(token)} characters")
+        click.echo(f"Token prefix: {token[:20]}...")
+        return
+    parts = token.split(".")
+    if len(parts) != 3:
+        fail("Invalid JWT token format")
     try:
-        token = read_stdin_token(token_stdin)
-        if decode:
-            parts = token.split(".")
-            if len(parts) != 3:
-                print_error("Invalid JWT token format")
-                sys.exit(1)
-            header = json.loads(base64.urlsafe_b64decode(parts[0] + "=="))
-            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=="))
-            print_info("UNVERIFIED: decoded only; the signature was not checked.")
-            click.echo(f"\n{Colors.BOLD}JWT Header (unverified):{Colors.END}")
-            click.echo(json.dumps(header, indent=2))
-            click.echo(f"\n{Colors.BOLD}JWT Payload (unverified):{Colors.END}")
-            click.echo(json.dumps(payload, indent=2))
-            if "exp" in payload:
-                exp_time = datetime.fromtimestamp(payload["exp"])
-                now = datetime.now()
-                if exp_time > now:
-                    print_success(f"\nToken expires in (unverified claim): {exp_time - now}")
-                else:
-                    print_error(f"\nToken expired (unverified claim): {exp_time}")
+        header = json.loads(base64.urlsafe_b64decode(parts[0] + "=="))
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=="))
+    except ValueError as exc:
+        fail(f"Invalid JWT token format: {exc}")
+    print_info("UNVERIFIED: decoded only; the signature was not checked.")
+    click.echo(f"\n{Colors.BOLD}JWT Header (unverified):{Colors.END}")
+    click.echo(json.dumps(header, indent=2))
+    click.echo(f"\n{Colors.BOLD}JWT Payload (unverified):{Colors.END}")
+    click.echo(json.dumps(payload, indent=2))
+    if "exp" in payload:
+        exp_time = datetime.fromtimestamp(payload["exp"])
+        now = datetime.now()
+        if exp_time > now:
+            print_success(f"\nToken expires in (unverified claim): {exp_time - now}")
         else:
-            click.echo(f"Token length: {len(token)} characters")
-            click.echo(f"Token prefix: {token[:20]}...")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+            print_error(f"\nToken expired (unverified claim): {exp_time}")
 
 
 @cli.command()
@@ -299,38 +309,32 @@ def introspect(
     Stdin cannot carry both the token and the secret: use --client-secret-file or the prompt
     for the secret.
     """
-    try:
-        if token_stdin and client_secret_stdin:
-            raise click.UsageError(
-                "--token-stdin and --client-secret-stdin both read stdin; "
-                "use --client-secret-file or the prompt for the secret."
-            )
-        token = read_stdin_token(token_stdin)
-        client = KeycloakClient(keycloak_url, realm)
-        client_id = client_id or os.getenv("KEYCLOAK_CLIENT_ID")
-        client_secret = read_client_secret(client_secret_stdin, client_secret_file)
-        if not client_secret:
-            creds = client.get_credentials_from_env()
-            if creds:
-                client_id = client_id or creds["client_id"]
-                client_secret = creds["client_secret"]
-        if not client_id or not client_secret:
-            print_error("Client ID and client secret required")
-            print_info("Pass --client-id and one of --client-secret-stdin, --client-secret-file, "
-                        "or run in a terminal to be prompted for the secret.")
-            sys.exit(1)
-        result = client.introspect_token(token, client_id, client_secret)
-        if not result:
-            print_error("Token introspection failed")
-            sys.exit(1)
-        click.echo(json.dumps(result, indent=2))
-        if result.get("active"):
-            print_success("Token is active")
-        else:
-            print_error("Token is not active")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+    if token_stdin and client_secret_stdin:
+        raise click.UsageError(
+            "--token-stdin and --client-secret-stdin both read stdin; "
+            "use --client-secret-file or the prompt for the secret."
+        )
+    token = read_stdin_token(token_stdin)
+    client = KeycloakClient(keycloak_url, realm)
+    client_id = client_id or os.getenv("KEYCLOAK_CLIENT_ID")
+    client_secret = read_client_secret(client_secret_stdin, client_secret_file)
+    if not client_secret:
+        creds = client.get_credentials_from_env()
+        if creds:
+            client_id = client_id or creds["client_id"]
+            client_secret = creds["client_secret"]
+    if not client_id or not client_secret:
+        raise click.UsageError(
+            "Client ID and client secret required. Pass --client-id and one of "
+            "--client-secret-stdin, --client-secret-file, or run in a terminal to be prompted "
+            "for the secret."
+        )
+    result = client.introspect_token(token, client_id, client_secret)
+    click.echo(json.dumps(result, indent=2))
+    if not result.get("active"):
+        # A rejected token is an auth failure for scripts (exit 4), not a success.
+        fail("Token is not active", EXIT_AUTH)
+    print_success("Token is active")
 
 
 @cli.command()
@@ -355,8 +359,7 @@ def _resolve_scopes(scope_name: Optional[str]) -> list:
     try:
         return [resolve_scope(scope_name or DEFAULT_SCOPE)]
     except UnknownScopeError as exc:
-        print_error(str(exc))
-        sys.exit(1)
+        raise click.UsageError(str(exc)) from exc
 
 
 @cli.command(help=_login_command_help())
@@ -426,9 +429,10 @@ def login(realm, keycloak_url, identifier, device, scope_name):
                 "(keyring supplies a fresh short-lived token per install)"
             )
         print_info("Use 'itlc whoami' to see user info")
+    except (click.ClickException, ItlcError):
+        raise
     except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+        fail(str(exc), EXIT_FAILURE)
 
 
 @cli.command()
@@ -437,20 +441,15 @@ def login(realm, keycloak_url, identifier, device, scope_name):
 )
 def whoami(scope_name):
     """Show current user information."""
-    try:
-        name, _, _ = _resolve_scopes(scope_name)[0]
-        info = auth_client.identity(name)
-        if not info:
-            target = scope_name or "controlplane"
-            print_info(f"Not logged in to '{target}'. Run 'itlc login' first.")
-            sys.exit(1)
-        click.echo(f"\n{Colors.BOLD}User Information:{Colors.END}\n")
-        click.echo(f"Username: {info['username']}")
-        click.echo(f"Subject:  {info['subject']}")
-        click.echo(f"Issuer:   {info['issuer']}")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+    name, _, _ = _resolve_scopes(scope_name)[0]
+    info = auth_client.identity(name)
+    if not info:
+        target = scope_name or "controlplane"
+        fail(f"Not logged in to '{target}'. Run 'itlc login' first.", EXIT_AUTH)
+    click.echo(f"\n{Colors.BOLD}User Information:{Colors.END}\n")
+    click.echo(f"Username: {info['username']}")
+    click.echo(f"Subject:  {info['subject']}")
+    click.echo(f"Issuer:   {info['issuer']}")
 
 
 @cli.command("list-resources")
@@ -479,15 +478,11 @@ def list_resources_cmd(output):
 )
 def logout(scope_name):
     """Logout and clear authentication context."""
-    try:
-        for name, _, scope in _resolve_scopes(scope_name):
-            if auth_client.logout(name):
-                print_success(f"Logged out: {scope.description}")
-            else:
-                print_info(f"Not logged in: {scope.description}")
-    except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+    for name, _, scope in _resolve_scopes(scope_name):
+        if auth_client.logout(name):
+            print_success(f"Logged out: {scope.description}")
+        else:
+            print_info(f"Not logged in: {scope.description}")
 
 
 # ── realm group ───────────────────────────────────────────────────────────────
@@ -582,6 +577,8 @@ def configure_oidc(python_only, cluster_name, server, no_test, cluster_config_sh
             cluster_config_sha256=cluster_config_sha256,
             allow_sudo=allow_sudo,
         )
+    except (click.ClickException, ItlcError):
+        raise
     except Exception as exc:
         fail(str(exc), EXIT_FAILURE)
     if not ok:
@@ -905,8 +902,7 @@ def plugins_available(index):
             status = paint(Colors.GREEN, "installed") if installed else "not installed"
             click.echo(f"{name} {version} ({status}): {description}")
     except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+        fail(str(exc), EXIT_FAILURE)
 
 
 @plugins.command("install")
@@ -943,10 +939,9 @@ def plugins_install(name, source, index, ref, registry_url):
             index or plugin_manager.default_index(), name, sources[source](), source
         )
     except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+        fail(str(exc), EXIT_FAILURE)
     if code != 0:
-        sys.exit(code)
+        sys.exit(code)  # the plugin manager already printed why; pass its code through
     print_success(
         f"Installed '{name}' - run 'itlc plugins list' to confirm, 'itlc {name} --help' to use it"
     )

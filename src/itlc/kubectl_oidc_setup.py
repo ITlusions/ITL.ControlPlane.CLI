@@ -28,6 +28,7 @@ from .integrity import (
     sha256_file,
     verify_sha256,
 )
+from .ui import Colors
 
 # kubectl version pinned for installs. Bump deliberately (its own commit). The SHA256 for each
 # download is read from the published .sha256 file for this exact version and platform.
@@ -84,22 +85,11 @@ def strip_insecure_skip_tls(text: str) -> str:
     return "".join(kept)
 
 
-class Colors:
-    """ANSI color codes for terminal output."""
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    RED = '\033[91m'
-    BLUE = '\033[94m'
-    CYAN = '\033[96m'
-    WHITE = '\033[97m'
-    BOLD = '\033[1m'
-    END = '\033[0m'
-
-
 class KubectlOIDCSetup:
     """Main setup class for kubectl OIDC configuration."""
-    
-    # Default fallback cluster configuration. TLS is always verified: no insecure-skip-tls-verify.
+
+
+# Default fallback cluster configuration. TLS is always verified: no insecure-skip-tls-verify.
     # Add 'certificate-authority-data' for the cluster CA here or via the downloaded, verified
     # cluster config if the system trust store does not already trust the API server.
     DEFAULT_CLUSTER_CONFIG = """apiVersion: v1
@@ -286,7 +276,7 @@ users:
                     )
             
             # Fallback to manual download
-            print(f"{Colors.YELLOW}⬇Downloading kubectl {KUBECTL_VERSION} manually...{Colors.END}")
+            print(f"{Colors.YELLOW}Downloading kubectl {KUBECTL_VERSION} manually...{Colors.END}")
             kubectl_path = self.kubectl_dir / "kubectl.exe"
 
             self.kubectl_dir.mkdir(exist_ok=True)
@@ -506,7 +496,7 @@ users:
 
         work_dir = Path(tempfile.mkdtemp(prefix="itlc-kubectl-"))
         try:
-            print(f"{Colors.YELLOW}⬇Downloading kubectl {KUBECTL_VERSION}...{Colors.END}")
+            print(f"{Colors.YELLOW}Downloading kubectl {KUBECTL_VERSION}...{Colors.END}")
             staged = self._download_verified_kubectl(os_name, arch, work_dir / "kubectl")
             if use_sudo:
                 subprocess.run(
@@ -561,7 +551,7 @@ users:
 
     def _install_kubelogin_manual(self):
         """Manually install kubelogin."""
-        print(f"{Colors.YELLOW}⬇Downloading kubelogin manually...{Colors.END}")
+        print(f"{Colors.YELLOW}Downloading kubelogin manually...{Colors.END}")
         
         try:
             version = KUBELOGIN_VERSION
@@ -944,7 +934,7 @@ users:
                     )
                     print(f"{Colors.YELLOW}   Manual installation: https://github.com/int128/kubelogin{Colors.END}")
         else:
-            print(f"{Colors.CYAN}⏭ Skipping kubelogin binary check{Colors.END}")
+            print(f"{Colors.CYAN}Skipping kubelogin binary check{Colors.END}")
         
         # Download cluster config if requested or if no context found
         if download_config or config_url:

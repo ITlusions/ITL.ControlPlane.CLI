@@ -37,8 +37,8 @@ itlc login --scope all
 itlc whoami
 itlc whoami --scope git
 
-# Inspect a JWT
-itlc inspect
+# Inspect a JWT (decodes only; the signature is not checked)
+itlc get-token --resource controlplane --output=token | itlc inspect --token-stdin --decode
 
 # List tenants / subscriptions / resource groups
 itlc tenant list
@@ -90,6 +90,34 @@ for the full plugin ecosystem (how to install one, write one, or add a new one t
 | `CONTROLPLANE_API_URL`     | ITL Control Plane API Gateway URL      |
 | `CONTROLPLANE_TOKEN`       | Not read; use `itlc login` or `--token-stdin` |
 | `DATABASE_URL`             | PostgreSQL connection string (seed)    |
+
+## Configuration precedence
+
+Each setting comes from the first source that provides it:
+
+| Setting | Order (first one wins) |
+|---------|------------------------|
+| API URL | `--api-url`, then `CONTROLPLANE_API_URL`, then `https://localhost:8081` |
+| Keycloak URL and realm | `--keycloak-url` / `--realm`, then WebFinger discovery (only when `ITLC_WEBFINGER_ENABLED` is set), then `KEYCLOAK_URL` / `KEYCLOAK_REALM`, then the built-in ITlusions defaults |
+| Client ID | `--client-id`, then `KEYCLOAK_CLIENT_ID`, then the mounted secret `/etc/secrets/keycloak/client-id` |
+| Client secret | `--client-secret-stdin`, then `--client-secret-file`, then a hidden prompt in a terminal, then the mounted secret. Environment variables are never read for the secret. |
+| API token | `--token-stdin`, then the session saved by `itlc login` |
+
+`itlc config` prints the Keycloak and client values the process currently sees.
+
+## Shell completion
+
+itlc uses click's built-in completion. Generate the script for your shell and load it:
+
+```bash
+# bash (add to ~/.bashrc)
+eval "$(_ITLC_COMPLETE=bash_source itlc)"
+
+# zsh (add to ~/.zshrc)
+eval "$(_ITLC_COMPLETE=zsh_source itlc)"
+```
+
+PowerShell and fish are supported by click with `_ITLC_COMPLETE=powershell_source` and `fish_source`.
 
 ## Architecture
 

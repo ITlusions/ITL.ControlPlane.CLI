@@ -23,10 +23,10 @@ The client secret is not read from the environment (`KEYCLOAK_CLIENT_SECRET` was
 |---------|-------------|---------|
 | `itlc get-token` | Get access token | `itlc get-token --output=token` |
 | `itlc config` | Show configuration | `itlc config` |
-| `itlc cache-list` | List cached tokens | `itlc cache-list` |
-| `itlc clear-cache --all` | Clear cache | `itlc clear-cache --all` |
-| `itlc inspect <token>` | Inspect JWT (`-` reads the token from stdin) | `itlc get-token --output=token \| itlc inspect - --decode` |
-| `itlc introspect <token>` | Validate token (`-` reads from stdin) | `itlc get-token --output=token \| itlc introspect -` |
+| `itlc inspect` | Decode a JWT from stdin (`--token-stdin`), unverified | `itlc get-token --resource controlplane --output=token \| itlc inspect --token-stdin --decode` |
+| `itlc introspect` | Ask Keycloak if a token is active (token from stdin) | `itlc get-token --resource controlplane --output=token \| itlc introspect --token-stdin --client-id=<id> --client-secret-file <path>` |
+
+Not in the CLI: `cache-list`, `clear-cache` (use `itlc logout`), `token revoke`, `--profile`, `login --non-interactive`, `save-to-vault`.
 
 ---
 

@@ -58,15 +58,11 @@ itlc get-token --client-id=<id> --client-secret-file <path-to-secret-file>
 # Show configuration
 itlc config
 
-# List cached tokens
+# Inspect a token (decodes only, the signature is not checked)
+itlc get-token --resource controlplane --output=token | itlc inspect --token-stdin --decode
 
-# Clear cache
-
-# Inspect JWT token
-itlc inspect <token> --decode
-
-# Introspect token (validate with Keycloak)
-itlc introspect <token>
+# Introspect a token (validate with Keycloak)
+itlc get-token --resource controlplane --output=token | itlc introspect --token-stdin --client-id=<id> --client-secret-file <path>
 ```
 
 ## Environment Variables

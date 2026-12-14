@@ -92,8 +92,8 @@ itlc whoami                   # Show current user
 # Token Management
 itlc get-token                # Get access token
 itlc get-token --output=token # Token only (for scripts)
-itlc inspect <token>          # Decode JWT
-itlc introspect -             # Validate token read from stdin (use "-" to keep it off the command line)
+itlc get-token --resource controlplane --output=token | itlc inspect --token-stdin --decode   # Decode JWT (unverified)
+itlc get-token --resource controlplane --output=token | itlc introspect --token-stdin --client-id=<id> --client-secret-file <path>   # Ask Keycloak if the token is active
 
 # Realm Management
 itlc realm show               # Show current realm

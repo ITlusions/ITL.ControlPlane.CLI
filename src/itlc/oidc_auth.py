@@ -60,8 +60,10 @@ def output_credential(token, expiry):
 def main():
     """Main entry point for credential exec plugin."""
     try:
-        # Check if running in interactive mode
-        interactive = os.environ.get('KUBECTL_EXEC_INTERACTIVE_MODE') == 'IfAvailable'
+        # kubectl sets KUBECTL_EXEC_INTERACTIVE_MODE to Never, IfAvailable or Always. Always means
+        # kubectl will always attach stdin, which this plugin does not read, so it is accepted too.
+        # Never (or unset) is refused.
+        interactive = os.environ.get('KUBECTL_EXEC_INTERACTIVE_MODE') in ('IfAvailable', 'Always')
         
         if not interactive:
             print("Error: This credential plugin requires interactive mode", file=sys.stderr)
