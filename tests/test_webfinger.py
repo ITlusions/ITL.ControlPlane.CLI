@@ -9,6 +9,7 @@ from click.testing import CliRunner
 
 from itlc import __main__ as cli_main
 from itlc import webfinger
+from itlc.exit_codes import EXIT_FAILURE, EXIT_NOT_FOUND, EXIT_USAGE
 
 
 class _Resp:
@@ -96,7 +97,7 @@ def test_fetch_ca_command_fails_clearly_when_disabled(monkeypatch):
     """The CLI command reports plainly instead of silently doing nothing."""
     monkeypatch.delenv(webfinger.ENABLED_ENV, raising=False)
     result = CliRunner().invoke(cli_main.cli, ["trust", "fetch-ca"])
-    assert result.exit_code == 1
+    assert result.exit_code == EXIT_USAGE
     assert "disabled" in result.output.lower()
 
 
@@ -150,10 +151,11 @@ def test_fetch_ca_rejects_non_https_href(tmp_path):
         with patch("requests.get") as mock_get:
             result = CliRunner().invoke(
                 cli_main.cli,
-                ["trust", "fetch-ca", "--out-dir", str(tmp_path), "--yes"],
+                ["trust", "fetch-ca", "--out-dir", str(tmp_path), "--yes",
+                 "--expect-sha256", "current=" + "00" * 32],
             )
     mock_get.assert_not_called()
-    assert result.exit_code == 1
+    assert result.exit_code == EXIT_FAILURE
     assert "non-https" in result.output
     assert not (tmp_path / "current.pem").exists()
 
@@ -193,7 +195,7 @@ def test_fetch_ca_command_fails_clearly_when_nothing_discovered():
     """No certs found for the identifier is reported, not a silent no-op success."""
     with patch("itlc.webfinger.discover_ca_certs", return_value=None):
         result = CliRunner().invoke(cli_main.cli, ["trust", "fetch-ca"])
-    assert result.exit_code == 1
+    assert result.exit_code == EXIT_NOT_FOUND
     assert "No CA certificates discovered" in result.output
 
 
@@ -319,7 +321,7 @@ def test_install_ca_command_fails_when_cert_not_fetched(tmp_path):
     result = CliRunner().invoke(
         cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == EXIT_NOT_FOUND
     assert "not found" in result.output
     assert "fetch-ca" in result.output
 

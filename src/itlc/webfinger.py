@@ -28,11 +28,17 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import requests
 
 ENABLED_ENV = "ITLC_WEBFINGER_ENABLED"
+# Comma-separated extra hosts that discovery may use besides the identifier's own domain,
+# e.g. "sts.itlusions.com" for "itlc@itlusions.nl". Used when a caller passes no allow-list.
+ALLOWED_HOSTS_ENV = "ITLC_WEBFINGER_ALLOWED_HOSTS"
+# Hosts that discovery may always use besides the identifier's own domain: the ITlusions
+# Keycloak host that itlc@itlusions.nl resolves to. Extra hosts go in ALLOWED_HOSTS_ENV.
+BUILTIN_ALLOWED_HOSTS = ("sts.itlusions.com",)
 OIDC_ISSUER_REL = "http://openid.net/specs/connect/1.0/issuer"
 REQUEST_TIMEOUT_SECONDS = 3
 
@@ -83,10 +89,42 @@ def _fetch_webfinger_links(
         return None
 
 
-def _issuer_from_links(links: list) -> Optional[str]:
+def allowed_hosts_from_env() -> list:
+    return [h.strip() for h in os.getenv(ALLOWED_HOSTS_ENV, "").split(",") if h.strip()]
+
+
+def host_allowed(host: Optional[str], domain: str, allowed_hosts=None) -> bool:
+    """True when `host` is `domain` itself, a subdomain of it, or matches (or is under) an
+    entry of `allowed_hosts`. Anything else is a foreign host and must be refused.
+    The built-in ITlusions hosts (BUILTIN_ALLOWED_HOSTS) are always allowed. `allowed_hosts`
+    adds to them; when the caller passes None, ITLC_WEBFINGER_ALLOWED_HOSTS is used."""
+    host = (host or "").lower().rstrip(".")
+    if not host:
+        return False
+    if allowed_hosts is None:
+        allowed_hosts = allowed_hosts_from_env()
+    for base in [domain, *BUILTIN_ALLOWED_HOSTS, *allowed_hosts]:
+        base = (base or "").strip().lower().rstrip(".")
+        if base and (host == base or host.endswith("." + base)):
+            return True
+    return False
+
+
+def _https_host(href: Optional[str]) -> Optional[str]:
+    """The hostname of an https URL, or None for anything else (plain http, no host)."""
+    parsed = urlparse(href or "")
+    if parsed.scheme != "https" or not parsed.hostname:
+        return None
+    return parsed.hostname
+
+
+def _issuer_from_links(links: list, domain: str, allowed_hosts=None) -> Optional[str]:
     for link in links or []:
         if link.get("rel") == OIDC_ISSUER_REL and link.get("href"):
-            return link["href"].rstrip("/")
+            issuer = link["href"].rstrip("/")
+            if host_allowed(_https_host(issuer), domain, allowed_hosts):
+                return issuer
+            log.warning("WebFinger: refusing issuer %s - host is not bound to %s", issuer, domain)
     return None
 
 
@@ -122,10 +160,26 @@ def _dnssec_validated_txt_host(domain: str) -> Optional[str]:
     return None
 
 
-def discover_issuer(identifier: str) -> Optional[str]:
+def _fallback_host_for(domain: str, allowed_hosts) -> Optional[str]:
+    """The DNSSEC-validated TXT host, but only if it is bound to `domain` (or allow-listed).
+    A foreign host named in the TXT record is refused, not followed."""
+    fallback_host = _dnssec_validated_txt_host(domain)
+    if not fallback_host:
+        return None
+    if not host_allowed(fallback_host, domain, allowed_hosts):
+        log.warning(
+            "WebFinger: refusing TXT fallback host %s - not bound to %s", fallback_host, domain
+        )
+        return None
+    return fallback_host
+
+
+def discover_issuer(identifier: str, allowed_hosts=None) -> Optional[str]:
     """Returns the discovered OIDC issuer URL for `identifier` (e.g. "user@example.com"), or
     None if WebFinger is disabled, the identifier doesn't look like an "acct" address, or the
-    lookup fails or returns nothing usable. Never raises."""
+    lookup fails or returns nothing usable. The issuer host and the TXT fallback host must be
+    the identifier's domain, a subdomain of it, or listed in `allowed_hosts` (defaults to
+    ITLC_WEBFINGER_ALLOWED_HOSTS); anything else is refused. Never raises."""
     if not is_enabled():
         return None
     if not identifier or "@" not in identifier:
@@ -138,13 +192,13 @@ def discover_issuer(identifier: str) -> Optional[str]:
     resource = f"acct:{identifier}"
 
     links = _fetch_webfinger_links(domain, resource)
-    issuer = _issuer_from_links(links)
+    issuer = _issuer_from_links(links, domain, allowed_hosts)
     if issuer:
         return issuer
 
     # Standard lookup on the domain itself didn't work - try the itlc-specific,
     # DNSSEC-validated TXT fallback before giving up to the caller's hardcoded defaults.
-    fallback_host = _dnssec_validated_txt_host(domain)
+    fallback_host = _fallback_host_for(domain, allowed_hosts)
     if not fallback_host:
         return None
 
@@ -154,23 +208,30 @@ def discover_issuer(identifier: str) -> Optional[str]:
         domain, domain, fallback_host,
     )
     links = _fetch_webfinger_links(fallback_host, resource)
-    return _issuer_from_links(links)
+    return _issuer_from_links(links, domain, allowed_hosts)
 
 
-def _ca_certs_from_links(links: list) -> dict:
+def _ca_certs_from_links(links: list, domain: str, allowed_hosts=None) -> dict:
     """Maps whichever of CA_CERT_RELS' rels are present in `links` back to their human labels -
     e.g. {"current": "https://.../itl-root-ca.pem"}. Rels this org doesn't currently publish
     (or that the caller's `rel`-less request didn't include for some reason) are simply absent
-    from the result, never an error - same fail-soft spirit as _issuer_from_links."""
+    from the result, never an error - same fail-soft spirit as _issuer_from_links. An href that
+    is not https, or whose host is not bound to `domain`, is dropped the same way."""
     by_rel = {link.get("rel"): link.get("href") for link in (links or [])}
-    return {
-        label: by_rel[rel]
-        for label, rel in CA_CERT_RELS.items()
-        if by_rel.get(rel)
-    }
+    certs = {}
+    for label, rel in CA_CERT_RELS.items():
+        href = by_rel.get(rel)
+        if not href:
+            continue
+        if host_allowed(_https_host(href), domain, allowed_hosts):
+            certs[label] = href
+        else:
+            log.warning("WebFinger: dropping %s CA href %s - host is not bound to %s",
+                        label, href, domain)
+    return certs
 
 
-def discover_ca_certs(identifier: str) -> Optional[dict]:
+def discover_ca_certs(identifier: str, allowed_hosts=None) -> Optional[dict]:
     """CA-certificate equivalent of discover_issuer() above - same identifier contract
     ("user@domain"), same ITLC_WEBFINGER_ENABLED gate, same DNSSEC-validated _webfinger.<domain>
     TXT fallback, same fail-safe guarantee (None on any failure, never raises). Returns a dict
@@ -191,11 +252,11 @@ def discover_ca_certs(identifier: str) -> Optional[dict]:
     resource = f"acct:{identifier}"
 
     links = _fetch_webfinger_links(domain, resource, rel=None)
-    certs = _ca_certs_from_links(links)
+    certs = _ca_certs_from_links(links, domain, allowed_hosts)
     if certs:
         return certs
 
-    fallback_host = _dnssec_validated_txt_host(domain)
+    fallback_host = _fallback_host_for(domain, allowed_hosts)
     if not fallback_host:
         return None
 
@@ -205,7 +266,7 @@ def discover_ca_certs(identifier: str) -> Optional[dict]:
         domain, domain, fallback_host,
     )
     links = _fetch_webfinger_links(fallback_host, resource, rel=None)
-    certs = _ca_certs_from_links(links)
+    certs = _ca_certs_from_links(links, domain, allowed_hosts)
     return certs or None
 
 
@@ -303,12 +364,12 @@ def install_ca_cert(pem_path) -> tuple:
     )
 
 
-def discover_keycloak_url_and_realm(identifier: str) -> Optional[tuple]:
+def discover_keycloak_url_and_realm(identifier: str, allowed_hosts=None) -> Optional[tuple]:
     """Splits a discovered issuer ("https://sts.example.com/realms/example") into
     (keycloak_url, realm) the same shape KeycloakClient already takes - Keycloak's own issuer
     URL always ends in "/realms/<realm>", so this does not guess at a different convention.
-    None if discovery didn't produce something in that shape."""
-    issuer = discover_issuer(identifier)
+    None if discovery didn't produce something in that shape, or the issuer host is foreign."""
+    issuer = discover_issuer(identifier, allowed_hosts)
     if not issuer or "/realms/" not in issuer:
         return None
     keycloak_url, _, realm = issuer.rpartition("/realms/")

@@ -3,6 +3,9 @@
 Nothing here touches a real keyring (see conftest.py), a real Keycloak, or a real API gateway.
 """
 
+import base64
+import json
+
 import click
 from click.testing import CliRunner
 from itl_controlplane_sdk.auth import client as auth_client
@@ -220,7 +223,78 @@ def test_get_token_ignores_client_secret_environment_variable(monkeypatch):
     assert "env-secret-must-be-ignored" not in result.output
 
 
-def test_token_argument_dash_reads_token_from_stdin():
+def _jwt(payload: dict) -> str:
+    def enc(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+    return f"{enc({'alg': 'none'})}.{enc(payload)}.sig"
+
+
+# ── Token argument for inspect and introspect ────────────────────────────────
+
+def test_inspect_rejects_token_argument():
+    result = CliRunner().invoke(cli_main.cli, ["inspect", "a.b.c", "--decode"])
+    assert result.exit_code == 2
+    assert "unexpected extra argument" in result.output
+
+
+def test_introspect_rejects_token_argument():
+    result = CliRunner().invoke(
+        cli_main.cli, ["introspect", "a.b.c", "--client-id", "svc", "--client-secret-file", "x"]
+    )
+    assert result.exit_code == 2
+    assert "unexpected extra argument" in result.output
+
+
+def test_dash_is_no_longer_a_token_argument():
     result = CliRunner().invoke(cli_main.cli, ["inspect", "-"], input="a.b.c\n")
+    assert result.exit_code == 2
+
+
+def test_inspect_without_token_stdin_refuses_to_run():
+    result = CliRunner().invoke(cli_main.cli, ["inspect", "--decode"], input=_jwt({"sub": "x"}))
+    assert result.exit_code == 1
+    assert "--token-stdin" in result.output
+
+
+def test_inspect_decode_reads_stdin_and_labels_output_unverified():
+    token = _jwt({"sub": "user-1", "exp": 4102444800})
+    result = CliRunner().invoke(
+        cli_main.cli, ["inspect", "--token-stdin", "--decode"], input=token + "\n"
+    )
     assert result.exit_code == 0
-    assert "Token length: 5 characters" in result.output
+    assert "JWT Header (unverified)" in result.output
+    assert "JWT Payload (unverified)" in result.output
+    assert "signature was not checked" in result.output
+    assert '"sub": "user-1"' in result.output
+
+
+def test_introspect_takes_token_from_stdin_and_secret_from_file(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_introspect(self, token, client_id, client_secret):
+        seen.update(token=token, client_id=client_id, client_secret=client_secret)
+        return {"active": True}
+
+    secret_file = tmp_path / "secret.txt"
+    secret_file.write_text(SECRET, encoding="utf-8")
+    monkeypatch.setattr(KeycloakClient, "introspect_token", fake_introspect)
+    monkeypatch.setattr(KeycloakClient, "get_credentials_from_env", lambda self: None)
+    result = CliRunner().invoke(
+        cli_main.cli,
+        ["introspect", "--token-stdin", "--client-id", "svc",
+         "--client-secret-file", str(secret_file)],
+        input="scripted.token\n",
+    )
+    assert result.exit_code == 0
+    assert seen == {"token": "scripted.token", "client_id": "svc", "client_secret": SECRET}
+
+
+def test_introspect_refuses_token_and_secret_both_on_stdin():
+    result = CliRunner().invoke(
+        cli_main.cli,
+        ["introspect", "--token-stdin", "--client-id", "svc", "--client-secret-stdin"],
+        input="scripted.token\n",
+    )
+    assert result.exit_code == 1
+    assert "both read stdin" in result.output

@@ -19,10 +19,10 @@ RUN pip install --no-cache-dir --upgrade pip \
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 FROM base AS runtime
 
-# Install all optional extras in the container image
+# The CLI has no optional extras; plugins are installed at runtime with 'itlc plugins install'.
 COPY --from=builder /dist/*.whl /tmp/
 
-RUN pip install --no-cache-dir /tmp/*.whl[all] \
+RUN pip install --no-cache-dir /tmp/*.whl \
  && rm /tmp/*.whl
 
 # Non-root user for security

@@ -9,6 +9,7 @@ from typing import Dict, Optional
 import requests
 
 from itlc import webfinger
+from itlc.ui import eprint
 
 
 class KeycloakClient:
@@ -67,7 +68,7 @@ class KeycloakClient:
                 return None
                 
         except Exception as e:
-            print(f"Error getting access token: {e}")
+            eprint(f"Error getting access token: {e}")
             return None
     
     def introspect_token(self, token: str, client_id: str, client_secret: str) -> Optional[Dict]:
@@ -103,7 +104,7 @@ class KeycloakClient:
                 return None
                 
         except Exception as e:
-            print(f"Error introspecting token: {e}")
+            eprint(f"Error introspecting token: {e}")
             return None
     
     def get_credentials_from_env(self) -> Optional[Dict]:

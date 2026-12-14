@@ -6,27 +6,7 @@ import sys
 import click
 
 from .clusters import ClustersManager
-
-
-class Colors:
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    RED = '\033[91m'
-    CYAN = '\033[96m'
-    BOLD = '\033[1m'
-    END = '\033[0m'
-
-
-def print_success(msg):
-    click.echo(f"{Colors.GREEN}OK:{Colors.END} {msg}")
-
-
-def print_error(msg):
-    click.echo(f"{Colors.RED}FAIL:{Colors.END} {msg}", err=True)
-
-
-def print_info(msg):
-    click.echo(f"{Colors.CYAN}INFO:{Colors.END} {msg}")
+from .ui import Colors, paint, print_error, print_info, print_success  # noqa: F401
 
 
 @click.group()
@@ -78,9 +58,9 @@ def cluster_list():
             server = c['server']
             name = c['name']
             
-            click.echo(f"{Colors.BOLD}{Colors.CYAN}{name:<20}{Colors.END} "
+            click.echo(f"{paint(Colors.BOLD + Colors.CYAN, f'{name:<20}')} "
                       f"{server:<40} "
-                      f"{Colors.YELLOW}[{env}]{Colors.END} "
+                      f"{paint(Colors.YELLOW, f'[{env}]')} "
                       f"({loc})")
         
         click.echo()

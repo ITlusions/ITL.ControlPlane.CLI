@@ -9,27 +9,7 @@ import click
 
 from .controlplane_client import ControlPlaneClient
 from .credential_input import controlplane_token_option
-
-
-class Colors:
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    RED = '\033[91m'
-    CYAN = '\033[96m'
-    BOLD = '\033[1m'
-    END = '\033[0m'
-
-
-def print_success(msg):
-    click.echo(f"{Colors.GREEN}OK:{Colors.END} {msg}")
-
-
-def print_error(msg):
-    click.echo(f"{Colors.RED}FAIL:{Colors.END} {msg}", err=True)
-
-
-def print_info(msg):
-    click.echo(f"{Colors.CYAN}INFO:{Colors.END} {msg}")
+from .ui import print_error, print_info, print_success  # noqa: F401 - re-exported for commands
 
 
 def print_json(data):
@@ -38,8 +18,11 @@ def print_json(data):
 
 
 def get_client(api_url: Optional[str] = None, token: Optional[str] = None) -> ControlPlaneClient:
-    """Initialize ControlPlane client (always uses Gateway)"""
-    return ControlPlaneClient(base_url=api_url, access_token=token)
+    """Initialize ControlPlane client (always uses Gateway, https only)"""
+    try:
+        return ControlPlaneClient(base_url=api_url, access_token=token)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 # ==================== TENANT COMMANDS ====================

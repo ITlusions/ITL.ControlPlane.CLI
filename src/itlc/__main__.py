@@ -23,15 +23,19 @@ from itl_controlplane_sdk.auth import client as auth_client
 
 from . import __version__, plugin_manager, webfinger
 from .cluster_commands import cluster
+from .controlplane_client import INSECURE_LOCAL_ENV
 from .core_commands import location, managementgroup, resourcegroup, subscription, tenant
 from .credential_input import (
     client_secret_file_option,
     client_secret_stdin_option,
     read_client_secret,
-    read_token_argument,
+    read_stdin_token,
+    token_stdin_option,
 )
+from .exit_codes import EXIT_CODE_HELP, EXIT_FAILURE, EXIT_NETWORK, EXIT_NOT_FOUND, EXIT_USAGE
 from .keycloak_client import KeycloakClient
 from .login_scopes import command_help as _login_command_help
+from .ui import Colors, fail, paint, print_error, print_info, print_success
 
 
 def _git_config_email() -> Optional[str]:
@@ -86,46 +90,22 @@ ASCII_BANNER = r"""
 """
 
 
-class Colors:
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    RED = "\033[91m"
-    CYAN = "\033[96m"
-    BOLD = "\033[1m"
-    END = "\033[0m"
-
-
 def print_banner() -> None:
-    click.echo(f"{Colors.CYAN}{ASCII_BANNER.format(version=__version__)}{Colors.END}")
-
-
-def _symbol(glyph: str, fallback: str, stream) -> str:
-    """The glyph if the stream's encoding can print it, otherwise an ASCII fallback."""
-    try:
-        glyph.encode(stream.encoding or "ascii")
-        return glyph
-    except (UnicodeEncodeError, LookupError):
-        return fallback
-
-
-def print_success(msg: str) -> None:
-    click.echo(f"{Colors.GREEN}{_symbol('OK:', '+', sys.stdout)}{Colors.END} {msg}")
-
-
-def print_error(msg: str) -> None:
-    click.echo(f"{Colors.RED}{_symbol('FAIL:', 'x', sys.stderr)}{Colors.END} {msg}", err=True)
-
-
-def print_info(msg: str) -> None:
-    click.echo(f"{Colors.CYAN}{_symbol('INFO:', 'i', sys.stdout)}{Colors.END} {msg}")
+    click.echo(paint(Colors.CYAN, ASCII_BANNER.format(version=__version__)))
 
 
 # ── Root group ────────────────────────────────────────────────────────────────
 
-@click.group(invoke_without_command=True)
+@click.group(invoke_without_command=True, epilog=EXIT_CODE_HELP)
+@click.option(
+    "--insecure-local",
+    is_flag=True,
+    help="Allow an http:// API URL, but only for a loopback host (localhost, 127.0.0.1, ::1). "
+    "For local development only.",
+)
 @click.pass_context
 @click.version_option(version=__version__, prog_name="itlc")
-def cli(ctx: click.Context) -> None:
+def cli(ctx: click.Context, insecure_local: bool) -> None:
     """
     ITL Control Plane CLI — Unified Management Tool
 
@@ -175,6 +155,8 @@ def cli(ctx: click.Context) -> None:
     'itlc login'; client secrets come from --client-secret-stdin, --client-secret-file, or a
     hidden prompt in a terminal.
     """
+    if insecure_local:
+        os.environ[INSECURE_LOCAL_ENV] = "1"
     if ctx.invoked_subcommand is None:
         print_banner()
         click.echo(ctx.get_help())
@@ -264,12 +246,16 @@ def get_token(client_id, client_secret_stdin, client_secret_file, resource_name,
 
 
 @cli.command()
-@click.argument("token")
-@click.option("--decode", is_flag=True, help="Decode JWT payload")
-def inspect(token, decode):
-    """Inspect a JWT token. Pass '-' to read the token from stdin."""
+@token_stdin_option
+@click.option("--decode", is_flag=True, help="Decode the JWT header and payload (unverified)")
+def inspect(token_stdin, decode):
+    """Inspect a JWT token piped on stdin (--token-stdin).
+
+    --decode does not verify the signature; its output is labelled unverified. Use
+    'itlc introspect' to ask Keycloak whether a token is active.
+    """
     try:
-        token = read_token_argument(token)
+        token = read_stdin_token(token_stdin)
         if decode:
             parts = token.split(".")
             if len(parts) != 3:
@@ -277,17 +263,18 @@ def inspect(token, decode):
                 sys.exit(1)
             header = json.loads(base64.urlsafe_b64decode(parts[0] + "=="))
             payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=="))
-            click.echo(f"\n{Colors.BOLD}JWT Header:{Colors.END}")
+            print_info("UNVERIFIED: decoded only; the signature was not checked.")
+            click.echo(f"\n{Colors.BOLD}JWT Header (unverified):{Colors.END}")
             click.echo(json.dumps(header, indent=2))
-            click.echo(f"\n{Colors.BOLD}JWT Payload:{Colors.END}")
+            click.echo(f"\n{Colors.BOLD}JWT Payload (unverified):{Colors.END}")
             click.echo(json.dumps(payload, indent=2))
             if "exp" in payload:
                 exp_time = datetime.fromtimestamp(payload["exp"])
                 now = datetime.now()
                 if exp_time > now:
-                    print_success(f"\nToken expires in: {exp_time - now}")
+                    print_success(f"\nToken expires in (unverified claim): {exp_time - now}")
                 else:
-                    print_error(f"\nToken expired: {exp_time}")
+                    print_error(f"\nToken expired (unverified claim): {exp_time}")
         else:
             click.echo(f"Token length: {len(token)} characters")
             click.echo(f"Token prefix: {token[:20]}...")
@@ -297,20 +284,28 @@ def inspect(token, decode):
 
 
 @cli.command()
-@click.argument("token")
+@token_stdin_option
 @click.option("--client-id", help="Client ID for introspection")
 @client_secret_stdin_option
 @client_secret_file_option
 @click.option("--realm", help="Keycloak realm")
 @click.option("--keycloak-url", help="Keycloak URL")
-def introspect(token, client_id, client_secret_stdin, client_secret_file, realm, keycloak_url):
+def introspect(
+    token_stdin, client_id, client_secret_stdin, client_secret_file, realm, keycloak_url
+):
     """Introspect a token using Keycloak's introspection endpoint.
 
-    TOKEN is the token to check; pass '-' to read it from stdin so it stays out of the
-    process argument list.
+    The token is piped on stdin (--token-stdin) so it stays out of the process argument list.
+    Stdin cannot carry both the token and the secret: use --client-secret-file or the prompt
+    for the secret.
     """
     try:
-        token = read_token_argument(token)
+        if token_stdin and client_secret_stdin:
+            raise click.UsageError(
+                "--token-stdin and --client-secret-stdin both read stdin; "
+                "use --client-secret-file or the prompt for the secret."
+            )
+        token = read_stdin_token(token_stdin)
         client = KeycloakClient(keycloak_url, realm)
         client_id = client_id or os.getenv("KEYCLOAK_CLIENT_ID")
         client_secret = read_client_secret(client_secret_stdin, client_secret_file)
@@ -587,11 +582,9 @@ def configure_oidc(python_only, cluster_name, server, no_test, cluster_config_sh
             allow_sudo=allow_sudo,
         )
     except Exception as exc:
-        print_error(str(exc))
-        sys.exit(1)
+        fail(str(exc), EXIT_FAILURE)
     if not ok:
-        print_error("OIDC configuration failed")
-        sys.exit(1)
+        fail("OIDC configuration failed", EXIT_FAILURE)
 
 
 # ── trust group ───────────────────────────────────────────────────────────────
@@ -632,12 +625,21 @@ def _trust_record_path(pem_path):
     "is never saved.",
 )
 @click.option(
+    "--allow-host",
+    "allow_hosts",
+    multiple=True,
+    metavar="HOST",
+    help="Extra host the certificate links may point to, besides the identifier's own domain "
+    "and its subdomains (repeatable). Also read from ITLC_WEBFINGER_ALLOWED_HOSTS.",
+)
+@click.option(
     "--yes",
     "-y",
     is_flag=True,
-    help="Accept fingerprints without the interactive prompt (explicit confirmation).",
+    help="Skip the prompt. Only valid with --expect-sha256: a certificate without a pinned "
+    "fingerprint is then not saved. Alone, --yes is refused.",
 )
-def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
+def trust_fetch_ca(identifier, out_dir, expect_sha256, allow_hosts, yes):
     """Fetch this org's published CA certificate(s) via WebFinger and save them locally.
 
     \b
@@ -649,10 +651,15 @@ def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
     anchor).
 
     \b
-    Each certificate must be served over https. Its SHA256 fingerprint is printed, and it is
-    saved as verified only if it matches --expect-sha256 for that label, or you confirm the
-    fingerprint at the prompt (or pass --yes). Unverified certificates are not saved, so
-    'itlc trust install-ca' cannot install them.
+    Certificate links must be https and must point to the identifier's own domain (or an
+    --allow-host). Each certificate is saved as verified only if it matches --expect-sha256
+    for its label, or you confirm its fingerprint at the prompt. --yes alone never verifies
+    anything. Unverified certificates are not saved, so 'itlc trust install-ca' cannot
+    install them.
+
+    \b
+    Exit codes: 0 saved, 2 usage (--yes without a pinned fingerprint, or discovery disabled),
+    3 no certificate published, 5 network error, 1 other refusal or mismatch.
     """
     import json
     from datetime import datetime, timezone
@@ -669,33 +676,40 @@ def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
     )
 
     if not webfinger.is_enabled():
-        print_error(f"WebFinger discovery is disabled - set {webfinger.ENABLED_ENV}=true first.")
-        sys.exit(1)
+        fail(f"WebFinger discovery is disabled - set {webfinger.ENABLED_ENV}=true first.",
+             EXIT_USAGE)
 
     expected_by_label = {}
     for item in expect_sha256:
         label, sep, digest = item.partition("=")
         label = label.strip()
         if not sep or label not in TRUST_CA_LABELS:
-            print_error(f"--expect-sha256 must be LABEL=FINGERPRINT with LABEL one of "
-                        f"{', '.join(TRUST_CA_LABELS)}; got {item!r}.")
-            sys.exit(1)
+            fail(f"--expect-sha256 must be LABEL=FINGERPRINT with LABEL one of "
+                 f"{', '.join(TRUST_CA_LABELS)}; got {item!r}.", EXIT_USAGE)
         try:
             expected_by_label[label] = normalize_sha256(digest)
         except IntegrityError as exc:
-            print_error(f"--expect-sha256 {label}: {exc}")
-            sys.exit(1)
+            fail(f"--expect-sha256 {label}: {exc}", EXIT_USAGE)
 
-    certs = webfinger.discover_ca_certs(identifier)
+    if yes and not expected_by_label:
+        fail("--yes needs --expect-sha256 LABEL=FINGERPRINT. Without a pinned fingerprint "
+             "nothing is marked verified.", EXIT_USAGE)
+
+    certs = webfinger.discover_ca_certs(identifier, list(allow_hosts) or None)
     if not certs:
-        print_error(f"No CA certificates discovered for {identifier!r}.")
-        sys.exit(1)
+        fail(f"No CA certificates discovered for {identifier!r}.", EXIT_NOT_FOUND)
 
     target_dir = Path(out_dir) if out_dir else Path.home() / ".itl" / "trust"
     target_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
     failed = 0
+    network_failed = False
+    for label in expected_by_label:
+        if label not in certs:
+            print_error(f"{label}: pinned with --expect-sha256 but not published for "
+                        f"{identifier!r} - not saved.")
+            failed += 1
     for label, href in certs.items():
         try:
             require_https(href)
@@ -711,6 +725,7 @@ def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
         except (requests.RequestException, IntegrityError) as exc:
             print_error(f"{label}: failed to fetch a valid certificate from {href}: {exc}")
             failed += 1
+            network_failed = network_failed or isinstance(exc, requests.RequestException)
             continue
 
         print_info(f"{label}: SHA256 fingerprint {format_fingerprint(fingerprint)}")
@@ -725,14 +740,17 @@ def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
                 continue
             verified_by = "expected-fingerprint"
         else:
-            if not yes:
-                accepted = click.confirm(
-                    f"Trust {label} with fingerprint {format_fingerprint(fingerprint)}?",
-                    default=False,
-                )
-                if not accepted:
-                    print_info(f"{label}: not confirmed - not saved.")
-                    continue
+            if yes:
+                # --yes never verifies on its own: an unpinned label is skipped, not trusted.
+                print_info(f"{label}: no --expect-sha256 for it - not saved.")
+                continue
+            accepted = click.confirm(
+                f"Trust {label} with fingerprint {format_fingerprint(fingerprint)}?",
+                default=False,
+            )
+            if not accepted:
+                print_info(f"{label}: not confirmed - not saved.")
+                continue
             verified_by = "user-confirmed"
 
         pem_path = target_dir / f"{label}.pem"
@@ -752,12 +770,11 @@ def trust_fetch_ca(identifier, out_dir, expect_sha256, yes):
         print_success(f"{label}{note} -> {pem_path} [verified: {verified_by}]")
         saved += 1
 
-    if saved == 0:
-        print_error("No CA certificate was saved as verified.")
-        sys.exit(1)
-    if failed:
-        print_error(f"{failed} certificate(s) were not saved.")
-        sys.exit(1)
+    if saved == 0 or failed:
+        code = EXIT_NETWORK if network_failed else EXIT_FAILURE
+        if not saved:
+            fail("No CA certificate was saved as verified.", code)
+        fail(f"{failed} certificate(s) were not saved.", code)
 
 
 @trust.command("install-ca")
@@ -798,36 +815,32 @@ def trust_install_ca(label, cert_dir, yes):
     source_dir = Path(cert_dir) if cert_dir else Path.home() / ".itl" / "trust"
     pem_path = source_dir / f"{label}.pem"
     if not pem_path.is_file():
-        print_error(
+        fail(
             f"{pem_path} not found - run 'itlc trust fetch-ca' first "
-            f"(add --out-dir {source_dir} if you fetched elsewhere)."
+            f"(add --out-dir {source_dir} if you fetched elsewhere).",
+            EXIT_NOT_FOUND,
         )
-        sys.exit(1)
 
     # Refuse anything not fetched with a verified fingerprint, and anything changed since.
     record_path = _trust_record_path(pem_path)
     try:
         record = json.loads(record_path.read_text())
     except (OSError, ValueError):
-        print_error(
+        fail(
             f"No verified fetch record for {pem_path} - refusing to install. Run "
-            "'itlc trust fetch-ca' and confirm the fingerprint (or pass --expect-sha256)."
+            "'itlc trust fetch-ca' and confirm the fingerprint (or pass --expect-sha256).",
         )
-        sys.exit(1)
     if record.get("verified") is not True or not record.get("sha256"):
-        print_error(f"{pem_path} was not verified at fetch time - refusing to install.")
-        sys.exit(1)
+        fail(f"{pem_path} was not verified at fetch time - refusing to install.")
     try:
         actual = pem_certificate_sha256(pem_path.read_text())
     except (OSError, IntegrityError) as exc:
-        print_error(f"{pem_path} is not a readable certificate: {exc}")
-        sys.exit(1)
+        fail(f"{pem_path} is not a readable certificate: {exc}")
     if actual != record["sha256"]:
-        print_error(
+        fail(
             f"{pem_path} does not match its verified fingerprint (file changed after fetch?) - "
             "refusing to install. Run 'itlc trust fetch-ca' again."
         )
-        sys.exit(1)
 
     anchor_note = "the active trust anchor used for TLS today" if label == "current" else (
         "an UPCOMING root, not yet the active trust anchor - installing it now trusts it ahead "
@@ -842,8 +855,7 @@ def trust_install_ca(label, cert_dir, yes):
 
     success, message = webfinger.install_ca_cert(pem_path)
     if not success:
-        print_error(message)
-        sys.exit(1)
+        fail(message)
     print_success(message)
 
 
@@ -875,7 +887,7 @@ def plugins_list():
     if not loaded:
         print_info("No plugins installed. Run 'itlc plugins available' to see what's offered.")
         return
-    click.echo(f"\n{Colors.BOLD}Loaded plugins:{Colors.END}\n")
+    click.echo(f"\n{paint(Colors.BOLD, 'Loaded plugins:')}\n")
     for name, entry_point in sorted(loaded):
         click.echo(f"{name:<15} {entry_point}")
 
@@ -889,7 +901,7 @@ def plugins_available(index):
     try:
         plugin_index = index or plugin_manager.default_index()
         for name, version, installed, description in plugin_manager.list_available(plugin_index):
-            status = f"{Colors.GREEN}installed{Colors.END}" if installed else "not installed"
+            status = paint(Colors.GREEN, "installed") if installed else "not installed"
             click.echo(f"{name} {version} ({status}): {description}")
     except Exception as exc:
         print_error(str(exc))
@@ -898,24 +910,36 @@ def plugins_available(index):
 
 @plugins.command("install")
 @click.argument("name")
-@click.option("--source", type=click.Choice(["git", "registry"]), default="git")
+@click.option(
+    "--source", type=click.Choice(["git", "release", "registry"]), default="git",
+    help="git: source tree at --ref. release: wheel from a GitHub release at --ref (a tag). "
+    "registry: package from a PyPI-compatible index (--registry-url).",
+)
 @click.option(
     "--index", default=None, help="Plugin index: git URL or local directory with metadata.json"
 )
-@click.option("--ref", default="main", help="git ref, for --source git")
+@click.option(
+    "--ref", default=None,
+    help="Pinned ref: a release tag (v1.2.3) for --source git or release; a full commit SHA "
+    "is also accepted for git. Required for both, branch names are refused.",
+)
 @click.option(
     "--registry-url", default=lambda: os.environ.get(plugin_manager.REGISTRY_ENV),
     help="Package index URL, for --source registry"
 )
 def plugins_install(name, source, index, ref, registry_url):
-    """Install a plugin by name, from the index's git repo or a package registry."""
+    """Install a plugin by name, from the index's git repo, a GitHub release, or a registry."""
+    if source in ("git", "release") and not ref:
+        fail(f"--ref is required for --source {source}: pass a release tag such as v1.2.3"
+             + (" or a full commit SHA." if source == "git" else "."), EXIT_USAGE)
     sources = {
-        "git": plugin_manager.GitSource(ref),
-        "registry": plugin_manager.RegistrySource(registry_url),
+        "git": lambda: plugin_manager.GitSource(ref),
+        "release": lambda: plugin_manager.ReleaseSource(ref),
+        "registry": lambda: plugin_manager.RegistrySource(registry_url),
     }
     try:
         code = plugin_manager.install(
-            index or plugin_manager.default_index(), name, sources[source], source
+            index or plugin_manager.default_index(), name, sources[source](), source
         )
     except Exception as exc:
         print_error(str(exc))

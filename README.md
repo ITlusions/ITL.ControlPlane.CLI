@@ -132,7 +132,7 @@ docker run --rm itlc whoami
 
 ```bash
 # Install with all extras in editable mode
-pip install -e ".[all,dev]"
+pip install -e ".[dev]"
 
 # Run tests
 pytest

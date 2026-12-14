@@ -4,6 +4,8 @@ files live under pytest's tmp_path."""
 
 import io
 import os
+import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -144,8 +146,9 @@ def test_kubectl_checksum_mismatch_fails_and_removes_download(setup_obj, tmp_pat
     assert not dest.exists()
 
 
-def test_kubectl_checksum_match_is_installed(setup_obj, tmp_path):
+def test_kubectl_checksum_match_is_installed(setup_obj, tmp_path, monkeypatch):
     binary = b"\x7fELF-fake-kubectl"
+    monkeypatch.setitem(kubectl_oidc_setup.KUBECTL_SHA256, ("linux", "amd64"), sha256_bytes(binary))
     dest = tmp_path / "bin" / "kubectl"
     with patch(
         "urllib.request.urlopen",
@@ -156,8 +159,10 @@ def test_kubectl_checksum_match_is_installed(setup_obj, tmp_path):
     assert dest.read_bytes() == binary
 
 
-def test_kubectl_download_uses_pinned_version_and_matching_checksum_file(setup_obj, tmp_path):
+def test_kubectl_download_uses_pinned_version_and_matching_checksum_file(
+        setup_obj, tmp_path, monkeypatch):
     seen = []
+    monkeypatch.setitem(kubectl_oidc_setup.KUBECTL_SHA256, ("windows", "amd64"), sha256_bytes(b"x"))
 
     def _open(url, timeout=None):  # noqa: ARG001
         seen.append(url)
@@ -250,3 +255,115 @@ def test_parse_published_sha256_rejects_other_filename():
 def test_normalize_sha256_rejects_garbage():
     with pytest.raises(IntegrityError):
         normalize_sha256("not-a-digest")
+
+
+# --- pinned kubectl table ----------------------------------------------------------------------
+
+SUPPORTED_KUBECTL_PLATFORMS = {
+    ("linux", "amd64"), ("linux", "arm64"), ("linux", "arm"),
+    ("darwin", "amd64"), ("darwin", "arm64"),
+    ("windows", "amd64"), ("windows", "arm64"),
+}
+
+
+def test_kubectl_table_covers_each_supported_platform():
+    table = kubectl_oidc_setup.KUBECTL_SHA256
+    assert set(table) == SUPPORTED_KUBECTL_PLATFORMS
+    for key, digest in table.items():
+        assert normalize_sha256(digest) == digest, key
+
+
+def test_unpinned_platform_is_refused_before_any_download(setup_obj, tmp_path):
+    with patch("urllib.request.urlopen") as mock_open:
+        with pytest.raises(IntegrityError, match="no pinned SHA256"):
+            setup_obj._download_verified_kubectl("freebsd", "amd64", tmp_path / "kubectl")
+    mock_open.assert_not_called()
+
+
+def test_published_file_disagreeing_with_table_fails_closed(setup_obj, tmp_path):
+    """The origin serves a binary and a .sha256 that agree with each other but not with the
+    pinned table. The table wins: nothing is written."""
+    fake = b"not kubectl"
+    dest = tmp_path / "bin" / "kubectl"
+    published = sha256_bytes(fake) + "\n"
+    with patch("urllib.request.urlopen", side_effect=_fake_urlopen(fake, published)):
+        with pytest.raises(IntegrityError, match="published checksum"):
+            setup_obj._download_verified_kubectl("linux", "amd64", dest)
+    assert not dest.exists()
+
+
+# --- insecure-skip-tls-verify is scrubbed or refused -------------------------------------------
+
+SKIP_TLS_KUBECONFIG = """apiVersion: v1
+kind: Config
+clusters:
+- cluster:
+    server: https://10.0.0.1:6443
+    insecure-skip-tls-verify: true
+  name: old
+"""
+
+PLAIN_CLUSTER_CONFIG = "apiVersion: v1\nkind: Config\nclusters: []\n"
+
+
+def test_strip_removes_only_the_skip_tls_line():
+    stripped = kubectl_oidc_setup.strip_insecure_skip_tls(SKIP_TLS_KUBECONFIG)
+    assert "insecure-skip-tls-verify" not in stripped
+    assert "    server: https://10.0.0.1:6443\n" in stripped
+    assert stripped.startswith("apiVersion: v1\nkind: Config\n")
+
+
+def test_existing_skip_tls_kubeconfig_is_scrubbed_before_merge(setup_obj):
+    setup_obj.kubeconfig_path.parent.mkdir(parents=True)
+    setup_obj.kubeconfig_path.write_text(SKIP_TLS_KUBECONFIG)
+    seen = {}
+
+    def fake_merge(args, env, capture_output, text):  # noqa: ARG001 - subprocess.run's shape
+        first_part = env["KUBECONFIG"].split(os.pathsep)[0]
+        seen["pre_merge"] = Path(first_part).read_text()
+        return subprocess.CompletedProcess(args, 0, stdout="apiVersion: v1\nkind: Config\n",
+                                           stderr="")
+
+    with patch("subprocess.run", side_effect=fake_merge):
+        setup_obj._apply_cluster_config(PLAIN_CLUSTER_CONFIG)
+
+    assert "insecure-skip-tls-verify" not in seen["pre_merge"]
+    assert setup_obj.kubeconfig_path.read_text() == "apiVersion: v1\nkind: Config\n"
+    backup = setup_obj.kubeconfig_path.with_suffix(".config.backup")
+    assert "insecure-skip-tls-verify" in backup.read_text()
+
+
+def test_merge_output_still_carrying_skip_tls_is_refused(setup_obj):
+    setup_obj.kubeconfig_path.parent.mkdir(parents=True)
+    setup_obj.kubeconfig_path.write_text("apiVersion: v1\nkind: Config\n")
+    flattened = subprocess.CompletedProcess([], 0, stdout=SKIP_TLS_KUBECONFIG, stderr="")
+    with patch("subprocess.run", return_value=flattened):
+        with pytest.raises(kubectl_oidc_setup.KubeconfigRefused, match="Remove that entry"):
+            setup_obj._apply_cluster_config(PLAIN_CLUSTER_CONFIG)
+    assert "insecure-skip-tls-verify" not in setup_obj.kubeconfig_path.read_text()
+
+
+def test_downloaded_skip_tls_config_is_refused_without_fallback(setup_obj):
+    body = SKIP_TLS_KUBECONFIG.encode()
+    with patch("requests.get", return_value=_Resp(body)):
+        ok = setup_obj.download_cluster_config(
+            "https://cluster-config-api.example.com/cfg",
+            use_fallback=False,
+            expected_sha256=sha256_bytes(body),
+        )
+    assert ok is False
+    assert not setup_obj.kubeconfig_path.exists()
+
+
+def test_downloaded_skip_tls_config_falls_back_to_embedded_config(setup_obj):
+    body = SKIP_TLS_KUBECONFIG.encode()
+    with patch("requests.get", return_value=_Resp(body)):
+        ok = setup_obj.download_cluster_config(
+            "https://cluster-config-api.example.com/cfg",
+            use_fallback=True,
+            expected_sha256=sha256_bytes(body),
+        )
+    assert ok is True
+    written = setup_obj.kubeconfig_path.read_text()
+    assert "insecure-skip-tls-verify" not in written
+    assert "10.99.100.4" in written

@@ -23,7 +23,6 @@ from .login_scopes import DEFAULT_SCOPE
 TOKEN_STDIN_FLAG = "--token-stdin"
 CLIENT_SECRET_STDIN_FLAG = "--client-secret-stdin"
 CLIENT_SECRET_FILE_FLAG = "--client-secret-file"
-STDIN_MARKER = "-"
 
 
 def _stdin_is_terminal() -> bool:
@@ -50,11 +49,24 @@ def _read_file_value(path: str, flag: str) -> str:
     return value
 
 
-def read_token_argument(token: str) -> str:
-    """Resolve a positional token argument. A lone '-' means read the token from stdin."""
-    if token == STDIN_MARKER:
-        return _read_stdin_value("the token argument '-'")
-    return token
+def read_stdin_token(token_stdin: bool) -> str:
+    """Token for commands that take a token (inspect, introspect). Stdin is the only source."""
+    if not token_stdin:
+        raise click.UsageError(
+            f"Pipe the token on stdin and pass {TOKEN_STDIN_FLAG}. "
+            "A token cannot be given as an argument."
+        )
+    return _read_stdin_value(TOKEN_STDIN_FLAG)
+
+
+def token_stdin_option(func: Callable) -> Callable:
+    """Add the required-in-practice --token-stdin flag for commands that take a token."""
+    return click.option(
+        TOKEN_STDIN_FLAG,
+        "token_stdin",
+        is_flag=True,
+        help="Read the token from stdin. Required: a token is never accepted as an argument.",
+    )(func)
 
 
 def resolve_controlplane_token(token_stdin: bool) -> str:
