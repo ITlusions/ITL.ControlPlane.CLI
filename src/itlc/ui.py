@@ -12,14 +12,28 @@ import click
 from .exit_codes import EXIT_FAILURE
 
 
-class Colors:
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    RED = "\033[91m"
-    CYAN = "\033[96m"
-    BOLD = "\033[1m"
-    END = "\033[0m"
+class _ColorCodes(type):
+    """Looks up ANSI codes at access time, so NO_COLOR set after import is honoured too."""
 
+    _CODES = {
+        "GREEN": "\033[92m",
+        "YELLOW": "\033[93m",
+        "RED": "\033[91m",
+        "BLUE": "\033[94m",
+        "CYAN": "\033[96m",
+        "WHITE": "\033[97m",
+        "BOLD": "\033[1m",
+        "END": "\033[0m",
+    }
+
+    def __getattr__(cls, name):
+        if name not in _ColorCodes._CODES:
+            raise AttributeError(name)
+        return "" if no_color() else _ColorCodes._CODES[name]
+
+
+class Colors(metaclass=_ColorCodes):
+    """ANSI codes (GREEN, YELLOW, RED, BLUE, CYAN, WHITE, BOLD, END). Empty when NO_COLOR is set."""
 
 def no_color() -> bool:
     return bool(os.getenv("NO_COLOR"))

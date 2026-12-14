@@ -218,7 +218,7 @@ def test_get_token_ignores_client_secret_environment_variable(monkeypatch):
         lambda self, client_id, client_secret: called.append(client_secret),
     )
     result = CliRunner().invoke(cli_main.cli, ["get-token", "--client-id", "svc"], input="")
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert called == []
     assert "env-secret-must-be-ignored" not in result.output
 
@@ -253,7 +253,7 @@ def test_dash_is_no_longer_a_token_argument():
 
 def test_inspect_without_token_stdin_refuses_to_run():
     result = CliRunner().invoke(cli_main.cli, ["inspect", "--decode"], input=_jwt({"sub": "x"}))
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--token-stdin" in result.output
 
 
@@ -296,5 +296,5 @@ def test_introspect_refuses_token_and_secret_both_on_stdin():
         ["introspect", "--token-stdin", "--client-id", "svc", "--client-secret-stdin"],
         input="scripted.token\n",
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "both read stdin" in result.output
