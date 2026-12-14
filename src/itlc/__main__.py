@@ -391,11 +391,13 @@ def login(realm, keycloak_url, identifier, device, scope_name):
                     print_info(f"WebFinger: discovered issuer for {identifier} -> {issuer}")
 
         keycloak_url = (
-            keycloak_url or (discovered[0] if discovered else None)
+            keycloak_url
+            or (discovered[0] if discovered else None)
             or os.getenv("KEYCLOAK_URL", "https://sts.itlusions.com")
         )
         realm = (
-            realm or (discovered[1] if discovered else None)
+            realm
+            or (discovered[1] if discovered else None)
             or os.getenv("KEYCLOAK_REALM", "itlusions")
         )
         scopes = _resolve_scopes(scope_name)
@@ -439,9 +441,8 @@ def whoami(scope_name):
         name, _, _ = _resolve_scopes(scope_name)[0]
         info = auth_client.identity(name)
         if not info:
-            print_info(
-                f"Not logged in to '{scope_name or 'controlplane'}'. Run 'itlc login' first."
-            )
+            target = scope_name or "controlplane"
+            print_info(f"Not logged in to '{target}'. Run 'itlc login' first.")
             sys.exit(1)
         click.echo(f"\n{Colors.BOLD}User Information:{Colors.END}\n")
         click.echo(f"Username: {info['username']}")
