@@ -17,7 +17,6 @@ from typing import Dict, Optional, Tuple
 from itl_controlplane_sdk.auth import REGISTRY, Action
 
 
-
 @dataclass(frozen=True)
 class LoginAction:
     """itlc's own view of one resource.action - the SDK's `Action` (client_id, request_scope)
@@ -48,6 +47,12 @@ _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
             "description": "ITL Control Plane API",
         },
     },
+    "kubernetes": {
+        "access": {
+            "description": "kubectl/OIDC access to ITL-managed Kubernetes clusters "
+            "(used by `itlc configure`)",
+        },
+    },
     "git": {
         "push": {
             "description": "git push access to git.itlusions.com (no Personal Access Token)",
@@ -73,6 +78,26 @@ _CLI_FIELDS: Dict[str, Dict[str, Dict[str, object]]] = {
             ),
         },
     },
+    "pulumi": {
+        "read": {
+            "description": (
+                "Read access to the central Pulumi IaC repository's stacks (list/preview/config/"
+                "outputs) - used by the itlc-iac plugin"
+            ),
+        },
+        "write": {
+            "description": (
+                "Deploy access to non-prod Pulumi stacks (pulumi up/destroy) - used by the "
+                "itlc-iac plugin"
+            ),
+        },
+        "admin": {
+            "description": (
+                "Prod-stack writes and Pulumi state-backend/credential administration - "
+                "approval-gated, not requestable directly by an end-user session"
+            ),
+        },
+    },
 }
 
 DEFAULT_SCOPE = "controlplane"
@@ -83,7 +108,14 @@ class UnknownScopeError(ValueError):
 
 
 def _login_action(resource_name: str, action: Action) -> LoginAction:
-    fields = _CLI_FIELDS[resource_name][action.name]
+    try:
+        fields = _CLI_FIELDS[resource_name][action.name]
+    except KeyError as exc:
+        raise KeyError(
+            f"auth.REGISTRY has {resource_name}.{action.name} but login_scopes._CLI_FIELDS "
+            f"has no entry for it - add one (this is what command_help() crashing at import "
+            f"time is telling you)"
+        ) from exc
     return LoginAction(
         action=action, description=fields["description"]
     )
@@ -111,3 +143,33 @@ def all_scopes() -> list:
         for resource in REGISTRY
         for action in resource.actions.values()
     ]
+
+
+def command_help() -> str:
+    """Build `itlc login --help`'s full text from `REGISTRY`/`_CLI_FIELDS` directly, one line
+    per resource (using its default action's description) - so adding a resource to the
+    REGISTRY (as happened for `pulumi`, and was missed for `kubernetes` before this function
+    existed - both only ever showed up in `--scope all`, never in this list) can't silently
+    leave this help text out of date again. `multi_action_resources` lists every resource with
+    more than one action, for the final paragraph about the dotted resource.action form -
+    computed, not hand-asserted, for the same reason.
+    """
+    lines = ["\b", "Scopes (--scope):"]
+    width = max(len(resource.name) for resource in REGISTRY) + 1
+    for resource in REGISTRY:
+        _, _, action = resolve_scope(resource.name)
+        lines.append(f"    {resource.name:<{width}} {action.description}")
+    lines.append(f"    {'all':<{width}} log into every scope, one after another")
+    multi_action_resources = [resource.name for resource in REGISTRY if len(resource.actions) > 1]
+    example = next(iter(multi_action_resources), "git.push")
+    if "." not in example:
+        example = f"{example}.{REGISTRY.resource(example).default_action}"
+    default_name = multi_action_resources[0] if multi_action_resources else "git"
+    return (
+        "Interactive login with browser (Azure CLI-style), or device code with --device.\n\n"
+        + "\n".join(lines)
+        + "\n\nEach bare name above is shorthand for that resource's default action "
+        f'("{default_name}" means "{example}") - the dotted '
+        "resource.action form works too, and is how a resource with more than one action "
+        f"({', '.join(multi_action_resources)}) is addressed for any action other than the default."
+    )

@@ -18,15 +18,15 @@ class Colors:
 
 
 def print_success(msg):
-    click.echo(f"{Colors.GREEN}✓{Colors.END} {msg}")
+    click.echo(f"{Colors.GREEN}OK:{Colors.END} {msg}")
 
 
 def print_error(msg):
-    click.echo(f"{Colors.RED}✗{Colors.END} {msg}", err=True)
+    click.echo(f"{Colors.RED}FAIL:{Colors.END} {msg}", err=True)
 
 
 def print_info(msg):
-    click.echo(f"{Colors.CYAN}ℹ{Colors.END} {msg}")
+    click.echo(f"{Colors.CYAN}INFO:{Colors.END} {msg}")
 
 
 @click.group()
@@ -184,14 +184,14 @@ def cluster_validate():
         if conflicts:
             print_error(f"Found {len(conflicts)} naming conflict(s):")
             for name in conflicts:
-                click.echo(f"  ✗ {name} (conflicts with OIDC context)")
+                click.echo(f"  FAIL: {name} (conflicts with OIDC context)")
             reserved = ', '.join(sorted(clusters_mgr.reserved_contexts))
             print_info(f"\nReserved context names: {reserved}")
             sys.exit(1)
         else:
             print_success(f"All {len(clusters)} cluster(s) have valid names")
             for c in clusters:
-                click.echo(f"  ✓ {c['name']}")
+                click.echo(f"  OK: {c['name']}")
             
     except Exception as e:
         print_error(f"Validation failed: {str(e)}")

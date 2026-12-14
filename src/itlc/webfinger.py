@@ -62,7 +62,9 @@ def is_enabled() -> bool:
     return os.getenv(ENABLED_ENV, "false").strip().lower() in ("1", "true", "yes")
 
 
-def _fetch_webfinger_links(host: str, resource: str, rel: Optional[str] = OIDC_ISSUER_REL) -> Optional[list]:
+def _fetch_webfinger_links(
+    host: str, resource: str, rel: Optional[str] = OIDC_ISSUER_REL
+) -> Optional[list]:
     """One RFC 7033 lookup against `host` for `resource` - returns the "links" array, or None
     on any failure. Never raises. `rel=None` omits the filter entirely (RFC 7033: omitting
     `rel` returns every link the server has for this resource) - used by CA-cert discovery
@@ -260,7 +262,9 @@ def install_ca_cert(pem_path) -> tuple:
         for cmd in cmds:
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode != 0:
-                return False, f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
+                return False, (
+                    f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
+                )
         return True, f"Installed via {cmds[-1][-1]} (idempotent - safe to re-run)."
 
     if system == "Darwin":
@@ -270,7 +274,9 @@ def install_ca_cert(pem_path) -> tuple:
         ]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            return False, f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
+            return False, (
+                f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
+            )
         return True, "Installed into the System keychain as a trusted root."
 
     if system == "Windows":
@@ -283,8 +289,13 @@ def install_ca_cert(pem_path) -> tuple:
         cmd = ["certutil", "-addstore", "-f", "ROOT", str(pem_path)]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            return False, f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
-        return True, "Installed into the machine ROOT certificate store (idempotent - safe to re-run)."
+            return False, (
+                f"{' '.join(cmd)} failed: {result.stderr.strip() or result.stdout.strip()}"
+            )
+        return True, (
+            "Installed into the machine ROOT certificate store "
+            "(idempotent - safe to re-run)."
+        )
 
     return False, (
         f"Unsupported platform {system!r} - no automated install path. Trust this cert "

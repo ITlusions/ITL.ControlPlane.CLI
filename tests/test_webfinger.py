@@ -14,10 +14,11 @@ from itlc import webfinger
 class _Resp:
     """A stand-in requests.Response - only what webfinger.py and the fetch-ca command read."""
 
-    def __init__(self, status_code=200, json_data=None, text=""):
+    def __init__(self, status_code=200, json_data=None, text="", url="https://example.com/ca.pem"):
         self.status_code = status_code
         self._json_data = json_data or {}
         self.text = text
+        self.url = url
 
     def json(self):
         return self._json_data
@@ -53,7 +54,9 @@ def test_discover_ca_certs_maps_known_rels_to_labels():
         {"rel": "https://itlusions.nl/rel/ca-cert-offline-subroot-chain", "href": "https://itlusions.nl/.well-known/itl-offline-subroot-chain.pem"},
         {"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://sts.itlusions.com/realms/itlusions"},
     ]
-    with patch("itlc.webfinger.requests.get", return_value=_Resp(200, {"links": links})) as mock_get:
+    with patch(
+        "itlc.webfinger.requests.get", return_value=_Resp(200, {"links": links})
+    ) as mock_get:
         certs = webfinger.discover_ca_certs("user@itlusions.nl")
     assert certs == {
         "current": "https://itlusions.nl/.well-known/itl-root-ca.pem",
@@ -97,21 +100,93 @@ def test_fetch_ca_command_fails_clearly_when_disabled(monkeypatch):
     assert "disabled" in result.output.lower()
 
 
+PEM_BODY = "-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----\n"
+
+
+def _write_verified_ca(directory, label="current"):
+    """Writes <label>.pem plus a verified fetch record, the way 'trust fetch-ca' leaves them."""
+    import json
+
+    from itlc.integrity import pem_certificate_sha256
+
+    pem = directory / f"{label}.pem"
+    pem.write_text(PEM_BODY)
+    record = {
+        "label": label,
+        "source_url": "https://itlusions.nl/.well-known/itl-root-ca.pem",
+        "sha256": pem_certificate_sha256(PEM_BODY),
+        "verified": True,
+        "verified_by": "expected-fingerprint",
+    }
+    pem.with_suffix(".trust.json").write_text(json.dumps(record))
+    return pem
+
+
 def test_fetch_ca_command_saves_each_discovered_cert(tmp_path):
-    """Each discovered cert is written to <out-dir>/<label>.pem with its content."""
+    """Each discovered cert is written to <out-dir>/<label>.pem when its fingerprint matches."""
+    from itlc.integrity import pem_certificate_sha256
+
     discovered = {"current": "https://itlusions.nl/.well-known/itl-root-ca.pem"}
-    pem_body = "-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----\n"
+    fingerprint = pem_certificate_sha256(PEM_BODY)
     with patch("itlc.webfinger.discover_ca_certs", return_value=discovered):
-        with patch("requests.get", return_value=_Resp(200, text=pem_body)):
+        with patch("requests.get", return_value=_Resp(200, text=PEM_BODY)):
             result = CliRunner().invoke(
                 cli_main.cli,
-                ["trust", "fetch-ca", "--out-dir", str(tmp_path)],
+                ["trust", "fetch-ca", "--out-dir", str(tmp_path),
+                 "--expect-sha256", f"current={fingerprint}"],
             )
     assert result.exit_code == 0
     saved = tmp_path / "current.pem"
     assert saved.exists()
-    assert saved.read_text() == pem_body
+    assert saved.read_text() == PEM_BODY
     assert "active trust anchor today" in result.output
+    assert (tmp_path / "current.trust.json").exists()
+
+
+def test_fetch_ca_rejects_non_https_href(tmp_path):
+    """A WebFinger href over plain http is never downloaded or saved."""
+    discovered = {"current": "http://itlusions.nl/root.pem"}
+    with patch("itlc.webfinger.discover_ca_certs", return_value=discovered):
+        with patch("requests.get") as mock_get:
+            result = CliRunner().invoke(
+                cli_main.cli,
+                ["trust", "fetch-ca", "--out-dir", str(tmp_path), "--yes"],
+            )
+    mock_get.assert_not_called()
+    assert result.exit_code == 1
+    assert "non-https" in result.output
+    assert not (tmp_path / "current.pem").exists()
+
+
+def test_fetch_ca_fingerprint_mismatch_is_not_saved(tmp_path):
+    """A certificate whose fingerprint differs from --expect-sha256 is never saved."""
+    discovered = {"current": "https://itlusions.nl/root.pem"}
+    wrong = "00" * 32
+    with patch("itlc.webfinger.discover_ca_certs", return_value=discovered):
+        with patch("requests.get", return_value=_Resp(200, text=PEM_BODY)):
+            result = CliRunner().invoke(
+                cli_main.cli,
+                ["trust", "fetch-ca", "--out-dir", str(tmp_path),
+                 "--expect-sha256", f"current={wrong}"],
+            )
+    assert result.exit_code == 1
+    assert "does not match" in result.output
+    assert not (tmp_path / "current.pem").exists()
+
+
+def test_fetch_ca_unconfirmed_fingerprint_is_not_saved(tmp_path):
+    """With no expected fingerprint, a declined confirmation prompt saves nothing."""
+    discovered = {"current": "https://itlusions.nl/root.pem"}
+    with patch("itlc.webfinger.discover_ca_certs", return_value=discovered):
+        with patch("requests.get", return_value=_Resp(200, text=PEM_BODY)):
+            result = CliRunner().invoke(
+                cli_main.cli,
+                ["trust", "fetch-ca", "--out-dir", str(tmp_path)],
+                input="n\n",
+            )
+    assert result.exit_code == 1
+    assert "SHA256 fingerprint" in result.output
+    assert not (tmp_path / "current.pem").exists()
 
 
 def test_fetch_ca_command_fails_clearly_when_nothing_discovered():
@@ -144,7 +219,8 @@ def test_install_ca_cert_linux_debian_path(tmp_path, monkeypatch):
     pem = tmp_path / "current.pem"
     pem.write_text("FAKE")
     monkeypatch.setattr(webfinger.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(webfinger.shutil, "which", lambda name: "/usr/sbin/update-ca-certificates" if name == "update-ca-certificates" else None)
+    found = {"update-ca-certificates": "/usr/sbin/update-ca-certificates"}
+    monkeypatch.setattr(webfinger.shutil, "which", found.get)
     with patch("itlc.webfinger.subprocess.run", return_value=_CompletedProcess(0)) as mock_run:
         success, message = webfinger.install_ca_cert(pem)
     assert success is True
@@ -158,7 +234,8 @@ def test_install_ca_cert_linux_rhel_fallback_when_debian_tool_absent(tmp_path, m
     pem = tmp_path / "current.pem"
     pem.write_text("FAKE")
     monkeypatch.setattr(webfinger.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(webfinger.shutil, "which", lambda name: "/usr/bin/update-ca-trust" if name == "update-ca-trust" else None)
+    found = {"update-ca-trust": "/usr/bin/update-ca-trust"}
+    monkeypatch.setattr(webfinger.shutil, "which", found.get)
     with patch("itlc.webfinger.subprocess.run", return_value=_CompletedProcess(0)) as mock_run:
         success, message = webfinger.install_ca_cert(pem)
     assert success is True
@@ -181,8 +258,12 @@ def test_install_ca_cert_linux_sudo_failure_surfaces_stderr(tmp_path, monkeypatc
     pem = tmp_path / "current.pem"
     pem.write_text("FAKE")
     monkeypatch.setattr(webfinger.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(webfinger.shutil, "which", lambda name: "/usr/sbin/update-ca-certificates" if name == "update-ca-certificates" else None)
-    with patch("itlc.webfinger.subprocess.run", return_value=_CompletedProcess(1, stderr="no sudo rights")):
+    found = {"update-ca-certificates": "/usr/sbin/update-ca-certificates"}
+    monkeypatch.setattr(webfinger.shutil, "which", found.get)
+    with patch(
+        "itlc.webfinger.subprocess.run",
+        return_value=_CompletedProcess(1, stderr="no sudo rights"),
+    ):
         success, message = webfinger.install_ca_cert(pem)
     assert success is False
     assert "no sudo rights" in message
@@ -244,8 +325,7 @@ def test_install_ca_command_fails_when_cert_not_fetched(tmp_path):
 
 
 def test_install_ca_command_prompts_without_yes_flag(tmp_path):
-    pem = tmp_path / "current.pem"
-    pem.write_text("FAKE")
+    _write_verified_ca(tmp_path)
     with patch("itlc.webfinger.install_ca_cert") as mock_install:
         result = CliRunner().invoke(
             cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path)], input="n\n"
@@ -255,8 +335,7 @@ def test_install_ca_command_prompts_without_yes_flag(tmp_path):
 
 
 def test_install_ca_command_skips_prompt_with_yes_and_reports_success(tmp_path):
-    pem = tmp_path / "current.pem"
-    pem.write_text("FAKE")
+    pem = _write_verified_ca(tmp_path)
     with patch("itlc.webfinger.install_ca_cert", return_value=(True, "Installed.")) as mock_install:
         result = CliRunner().invoke(
             cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
@@ -268,18 +347,57 @@ def test_install_ca_command_skips_prompt_with_yes_and_reports_success(tmp_path):
 
 def test_install_ca_command_offline_label_is_not_the_default(tmp_path):
     """Only 'current' is installed without an explicit --label - confirms the opt-in design."""
-    (tmp_path / "current.pem").write_text("FAKE")
+    _write_verified_ca(tmp_path)
     with patch("itlc.webfinger.install_ca_cert", return_value=(True, "Installed.")) as mock_install:
-        CliRunner().invoke(cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"])
+        CliRunner().invoke(
+            cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
+        )
     mock_install.assert_called_once_with(tmp_path / "current.pem")
 
 
 def test_install_ca_command_surfaces_failure_and_exits_nonzero(tmp_path):
-    pem = tmp_path / "current.pem"
-    pem.write_text("FAKE")
+    _write_verified_ca(tmp_path)
     with patch("itlc.webfinger.install_ca_cert", return_value=(False, "sudo failed: nope")):
         result = CliRunner().invoke(
             cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
         )
     assert result.exit_code == 1
     assert "sudo failed: nope" in result.output
+
+
+def test_install_ca_refuses_cert_without_fetch_record(tmp_path):
+    """A .pem with no verified fetch record (e.g. dropped in by hand) is never installed."""
+    (tmp_path / "current.pem").write_text(PEM_BODY)
+    with patch("itlc.webfinger.install_ca_cert") as mock_install:
+        result = CliRunner().invoke(
+            cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
+        )
+    assert result.exit_code == 1
+    assert "refusing to install" in result.output
+    mock_install.assert_not_called()
+
+
+def test_install_ca_refuses_record_not_marked_verified(tmp_path):
+    pem = _write_verified_ca(tmp_path)
+    record_path = pem.with_suffix(".trust.json")
+    record_path.write_text(record_path.read_text().replace('"verified": true', '"verified": false'))
+    with patch("itlc.webfinger.install_ca_cert") as mock_install:
+        result = CliRunner().invoke(
+            cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
+        )
+    assert result.exit_code == 1
+    mock_install.assert_not_called()
+
+
+def test_install_ca_blocks_when_fingerprint_does_not_match_record(tmp_path):
+    """A .pem replaced after fetch-ca (fingerprint no longer matches the record) is refused."""
+    _write_verified_ca(tmp_path)
+    other = PEM_BODY.replace("FAKE", "OTHR")
+    (tmp_path / "current.pem").write_text(other)
+    with patch("itlc.webfinger.install_ca_cert") as mock_install:
+        result = CliRunner().invoke(
+            cli_main.cli, ["trust", "install-ca", "--cert-dir", str(tmp_path), "--yes"]
+        )
+    assert result.exit_code == 1
+    assert "does not match its verified fingerprint" in result.output
+    mock_install.assert_not_called()

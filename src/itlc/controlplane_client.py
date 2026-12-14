@@ -41,7 +41,9 @@ class ControlPlaneClient:
         """
         # ALWAYS use Gateway - no direct provider communication
         self.base_url = (base_url or os.getenv('CONTROLPLANE_API_URL', 'http://localhost:8081')).rstrip('/')
-        self.access_token = access_token or os.getenv('CONTROLPLANE_TOKEN')
+        # The token is never read from the environment; callers pass the keyring session token
+        # (see credential_input.resolve_controlplane_token).
+        self.access_token = access_token
         
         self.headers = {
             'Content-Type': 'application/json',

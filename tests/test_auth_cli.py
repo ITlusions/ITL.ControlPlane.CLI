@@ -43,6 +43,9 @@ def test_removed_commands_are_gone(command):
     """clear-cache and cache-list are gone; realm keeps only show."""
     result = CliRunner().invoke(cli_main.cli, [command, "--help"])
     if command == "realm":
-        assert "show" in result.output and "discover" not in result.output and "set" not in result.output
+        assert (
+            "show" in result.output and "discover" not in result.output
+            and "set" not in result.output
+        )
     else:
         assert result.exit_code != 0
