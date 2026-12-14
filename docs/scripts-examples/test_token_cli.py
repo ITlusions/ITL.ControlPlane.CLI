@@ -123,11 +123,10 @@ def main():
     else:
         print("\n[✓] All tests passed!")
         print("\nNext steps:")
-        print("  1. Set environment variables:")
+        print("  1. Set the client ID (the secret is never read from an environment variable):")
         print("     $env:KEYCLOAK_CLIENT_ID = 'your-client-id'")
-        print("     $env:KEYCLOAK_CLIENT_SECRET = 'your-secret'")
-        print("  2. Get token:")
-        print("     itlc get-token")
+        print("  2. Get token (secret from a file, or pipe it with --client-secret-stdin):")
+        print("     itlc get-token --client-secret-file <path-to-secret-file>")
         sys.exit(0)
 
 

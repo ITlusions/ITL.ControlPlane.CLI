@@ -10,6 +10,12 @@ import os
 import base64
 from datetime import datetime
 
+def write_owner_only(path, text):
+    """Write text to path readable and writable by the owner only (0600 on POSIX)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
 def get_current_oidc_token():
     """Extract or generate a fresh OIDC token for the current user"""
     print("🔑 Getting Current User OIDC Token")
@@ -135,18 +141,14 @@ def save_token_info(token_info):
     # Save raw token
     if "access_token" in token_info:
         token_file = os.path.expanduser("~/.kube/current-token.txt")
-        with open(token_file, "w") as f:
-            f.write(token_info["access_token"])
-        print(f"📁 Access token saved: {token_file}")
-    
-    # Save full token info as JSON
+        write_owner_only(token_file, token_info["access_token"])
+        print(f"📁 Access token saved (owner-only): {token_file}")
+
+    # Save token metadata as JSON; no token values or lengths go in the info file
     info_file = os.path.expanduser("~/.kube/current-token-info.json")
-    with open(info_file, "w") as f:
-        # Don't save the actual tokens in the info file for security
-        safe_info = {k: v for k, v in token_info.items() if "token" not in k.lower()}
-        safe_info["token_length"] = len(token_info.get("access_token", ""))
-        safe_info["has_refresh_token"] = "refresh_token" in token_info
-        json.dump(safe_info, f, indent=2, default=str)
+    safe_info = {k: v for k, v in token_info.items() if "token" not in k.lower()}
+    safe_info["has_refresh_token"] = "refresh_token" in token_info
+    write_owner_only(info_file, json.dumps(safe_info, indent=2, default=str))
     print(f"📁 Token info saved: {info_file}")
 
 def create_bearer_token_kubeconfig(token_info):
@@ -193,10 +195,9 @@ def create_bearer_token_kubeconfig(token_info):
         }
         
         config_path = os.path.expanduser("~/.kube/config-current-token")
-        with open(config_path, "w") as f:
-            yaml.dump(kubeconfig, f, default_flow_style=False)
-        
-        print(f"📁 Bearer token kubeconfig created: {config_path}")
+        write_owner_only(config_path, yaml.dump(kubeconfig, default_flow_style=False))
+
+        print(f"📁 Bearer token kubeconfig created (owner-only): {config_path}")
         return config_path
         
     except subprocess.CalledProcessError as e:
@@ -256,9 +257,7 @@ def main():
     if "expiration" in token_info:
         print(f"   Expires: {token_info['expiration']}")
     
-    if "access_token" in token_info:
-        print(f"   Token length: {len(token_info['access_token'])} characters")
-    
+
     # Save token information
     save_token_info(token_info)
     

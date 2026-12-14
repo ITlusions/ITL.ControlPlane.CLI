@@ -101,6 +101,18 @@ itlc trust install-ca               # installs ~/.itl/trust/current.pem, after a
 itlc trust install-ca --label offline-root --yes   # explicit opt-in per label, skips the prompt
 ```
 
+Verification rules:
+
+- `fetch-ca` only fetches over `https`. Each certificate's SHA256 fingerprint is printed, and the certificate is saved as verified only if one of these holds: its fingerprint matches an expected value you pass with `--expect-sha256 LABEL=FINGERPRINT` (repeatable, for example `--expect-sha256 current=AB:CD:...`), or you confirm the fingerprint at the prompt (or pass `--yes` to accept without the prompt). A certificate whose fingerprint does not match `--expect-sha256` is never saved.
+- `install-ca` installs only a certificate that has a verified record from `fetch-ca`. An unverified or missing record is refused.
+
+Pinning the fingerprint you got from a separate, trusted channel is the safer option:
+
+```bash
+itlc trust fetch-ca --expect-sha256 current=AB:CD:EF:...   # saved as verified because it matches
+itlc trust install-ca
+```
+
 Only `--label current` (today's actual active trust anchor) is the default - installing
 `offline-root`/`offline-subroot-chain` ahead of their real cutover is a legitimate but separate,
 deliberate choice, never something `install-ca` does automatically alongside `current`. Without
