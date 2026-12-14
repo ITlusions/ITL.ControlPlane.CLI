@@ -24,7 +24,10 @@ import argparse
 # Add ITLAuth to path
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from click import ClickException
+
 from itlc.controlplane_client import ControlPlaneClient
+from itlc.credential_input import resolve_controlplane_token
 
 
 class ClientTrackingAuditLog:
@@ -268,8 +271,9 @@ def main():
         help="Control Plane API URL (default: http://localhost:8000)"
     )
     parser.add_argument(
-        "--token",
-        help="Bearer token for authentication (optional)"
+        "--token-stdin",
+        action="store_true",
+        help="Read the access token from stdin instead of the itlc login session"
     )
     parser.add_argument(
         "--dry-run",
@@ -284,10 +288,19 @@ def main():
     )
     
     args = parser.parse_args()
-    
+
+    # The token never comes from argv: stdin (--token-stdin) or the itlc login session.
+    token = None
+    if not args.dry_run:
+        try:
+            token = resolve_controlplane_token(args.token_stdin)
+        except ClickException as exc:
+            print(f"Error: {exc.format_message()}", file=sys.stderr)
+            sys.exit(1)
+
     ingestion = BulkDataIngestion(
         api_url=args.api_url,
-        token=args.token,
+        token=token,
         dry_run=args.dry_run
     )
     

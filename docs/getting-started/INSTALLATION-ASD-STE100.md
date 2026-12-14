@@ -187,9 +187,9 @@ kubectl finds only `.exe` plugin files on Windows. Build the plugin file first.
 | `KEYCLOAK_URL` | `https://sts.itlusions.com` | Keycloak server URL. |
 | `KEYCLOAK_REALM` | `itlusions` | Keycloak realm. |
 | `KEYCLOAK_CLIENT_ID` | None | Service account client ID. |
-| `KEYCLOAK_CLIENT_SECRET` | None | Service account client secret. |
 | `CONTROLPLANE_API_URL` | `http://localhost:8081` | API Gateway URL. |
-| `CONTROLPLANE_TOKEN` | None | Token for API commands. |
+
+No environment variable holds a token or a client secret. Run `itlc login` for resource commands. For a service account, pass the secret with `--client-secret-file PATH` or `--client-secret-stdin` to `itlc get-token`. For a script that cannot use the login session, pass the token on stdin with `--token-stdin`.
 
 ## 9. Troubleshooting
 

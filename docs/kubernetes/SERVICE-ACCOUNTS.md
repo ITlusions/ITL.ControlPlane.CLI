@@ -240,35 +240,30 @@ EOF
 #### Authentication with Client Credentials
 
 ```bash
-# Get token using client credentials flow
+# Get token using client credentials flow; the secret is read from a file, not typed on the command line
+SECRET_FILE="$HOME/.itl/my-service-account.secret"
 curl -X POST https://sts.itlusions.com/realms/itlusions/protocol/openid-connect/token \
     -H "Content-Type: application/x-www-form-urlencoded" \
     -d "grant_type=client_credentials" \
     -d "client_id=my-service-account" \
-    -d "client_secret=your-client-secret"
+    --data-urlencode "client_secret@${SECRET_FILE}"
 ```
 
 #### Using with kubectl
 
-```bash
-# Configure kubectl to use the service account token
-kubectl config set-credentials my-service-account \
-    --auth-provider=oidc \
-    --auth-provider-arg=idp-issuer-url=https://sts.itlusions.com/realms/itlusions \
-    --auth-provider-arg=client-id=my-service-account \
-    --auth-provider-arg=client-secret=your-client-secret \
-    --auth-provider-arg=refresh-token=your-refresh-token
+Do not put the secret or a token in the kubeconfig or on the `kubectl` command line. Let `itlc` fetch the token through a kubeconfig exec plugin, reading the secret from a file:
 
-# Or use kubelogin with service account
+```bash
 kubectl config set-credentials my-service-account \
     --exec-api-version=client.authentication.k8s.io/v1beta1 \
-    --exec-command=kubelogin \
+    --exec-command=itlc \
     --exec-arg=get-token \
-    --exec-arg=--oidc-issuer-url=https://sts.itlusions.com/realms/itlusions \
-    --exec-arg=--oidc-client-id=my-service-account \
-    --exec-arg=--oidc-client-secret=your-client-secret \
-    --exec-arg=--grant-type=client_credentials
+    --exec-arg=--client-id=my-service-account \
+    --exec-arg=--client-secret-file=/home/ci/.itl/my-service-account.secret \
+    --exec-arg=--output=token
 ```
+
+The `--auth-provider` form and the kubelogin form that took `--oidc-client-secret` on the command line are no longer documented: they put the secret in the kubeconfig or in the process argument list.
 
 #### In Applications
 
@@ -576,7 +571,7 @@ curl -X POST https://sts.itlusions.com/realms/itlusions/protocol/openid-connect/
     -H "Content-Type: application/x-www-form-urlencoded" \
     -d "grant_type=client_credentials" \
     -d "client_id=my-service-account" \
-    -d "client_secret=your-client-secret" | jq .
+    --data-urlencode "client_secret@${SECRET_FILE}" | jq .
 
 # Decode JWT token
 echo "your-jwt-token" | cut -d. -f2 | base64 -d | jq .

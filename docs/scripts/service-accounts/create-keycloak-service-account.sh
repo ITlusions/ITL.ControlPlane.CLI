@@ -6,6 +6,11 @@ KEYCLOAK_URL="https://sts.itlusions.com"
 REALM="itlusions"
 ADMIN_CLI_CLIENT="admin-cli"
 
+# Secrets and tokens go into this 700 temp dir (never onto a command line), removed on exit
+umask 077
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
 echo "🔧 Creating Keycloak Service Account for Kubernetes Access"
 echo "========================================================"
 
@@ -16,6 +21,8 @@ echo ""
 read -p "Enter Keycloak admin username: " ADMIN_USER
 read -s -p "Enter Keycloak admin password: " ADMIN_PASSWORD
 echo ""
+printf '%s' "$ADMIN_PASSWORD" > "$TMP_DIR/admin_password"
+unset ADMIN_PASSWORD
 
 # Get admin token
 echo "🔑 Getting admin access token..."
@@ -23,7 +30,7 @@ ADMIN_TOKEN=$(curl -s -X POST \
   "$KEYCLOAK_URL/realms/master/protocol/openid-connect/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=$ADMIN_USER" \
-  -d "password=$ADMIN_PASSWORD" \
+  --data-urlencode "password@$TMP_DIR/admin_password" \
   -d "grant_type=password" \
   -d "client_id=$ADMIN_CLI_CLIENT" | jq -r '.access_token')
 
@@ -33,6 +40,10 @@ if [ "$ADMIN_TOKEN" = "null" ] || [ -z "$ADMIN_TOKEN" ]; then
 fi
 
 echo "✅ Admin token obtained"
+
+# The bearer header goes through a curl config file so the token stays off the command line
+AUTH_CONFIG="$TMP_DIR/admin_auth.curl"
+printf 'header = "Authorization: Bearer %s"\n' "$ADMIN_TOKEN" > "$AUTH_CONFIG"
 
 # Create service account client
 SERVICE_ACCOUNT_ID="kubernetes-automation-sa"
@@ -63,14 +74,14 @@ EOF
 # Create the client
 RESPONSE=$(curl -s -X POST \
   "$KEYCLOAK_URL/admin/realms/$REALM/clients" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -K "$AUTH_CONFIG" \
   -H "Content-Type: application/json" \
   -d "$CLIENT_JSON")
 
 # Get the created client's internal ID
 CLIENT_UUID=$(curl -s -X GET \
   "$KEYCLOAK_URL/admin/realms/$REALM/clients?clientId=$SERVICE_ACCOUNT_ID" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.[0].id')
+  -K "$AUTH_CONFIG" | jq -r '.[0].id')
 
 if [ "$CLIENT_UUID" = "null" ] || [ -z "$CLIENT_UUID" ]; then
     echo "❌ Failed to create or find client"
@@ -82,9 +93,15 @@ echo "✅ Service account client created with ID: $CLIENT_UUID"
 # Get client secret
 CLIENT_SECRET=$(curl -s -X GET \
   "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_UUID/client-secret" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.value')
+  -K "$AUTH_CONFIG" | jq -r '.value')
 
 echo "✅ Client secret generated"
+
+# Store the secret owner-only; it is not printed
+SECRET_PATH="$HOME/.kube/$SERVICE_ACCOUNT_ID.client-secret"
+mkdir -p "$HOME/.kube"
+printf '%s' "$CLIENT_SECRET" > "$SECRET_PATH"
+unset CLIENT_SECRET
 
 # Add client to cluster admin group
 echo "🔧 Adding service account to itl-cluster-admin group..."
@@ -92,18 +109,18 @@ echo "🔧 Adding service account to itl-cluster-admin group..."
 # Get service account user ID
 SA_USER_ID=$(curl -s -X GET \
   "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_UUID/service-account-user" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.id')
+  -K "$AUTH_CONFIG" | jq -r '.id')
 
 # Get cluster admin group ID
 GROUP_ID=$(curl -s -X GET \
   "$KEYCLOAK_URL/admin/realms/$REALM/groups?search=itl-cluster-admin" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.[0].id')
+  -K "$AUTH_CONFIG" | jq -r '.[0].id')
 
 if [ "$GROUP_ID" != "null" ] && [ -n "$GROUP_ID" ]; then
     # Add user to group
     curl -s -X PUT \
       "$KEYCLOAK_URL/admin/realms/$REALM/users/$SA_USER_ID/groups/$GROUP_ID" \
-      -H "Authorization: Bearer $ADMIN_TOKEN"
+      -K "$AUTH_CONFIG"
     echo "✅ Service account added to itl-cluster-admin group"
 else
     echo "⚠️ itl-cluster-admin group not found. You may need to add permissions manually."
@@ -113,11 +130,11 @@ echo ""
 echo "🎉 Keycloak Service Account Created Successfully!"
 echo "=============================================="
 echo "Client ID: $SERVICE_ACCOUNT_ID"
-echo "Client Secret: $CLIENT_SECRET"
+echo "Client Secret: saved to $SECRET_PATH (mode 600, not printed)"
 echo "Realm: $REALM"
 echo "Issuer URL: $KEYCLOAK_URL/realms/$REALM"
 echo ""
-echo "📝 Save these credentials securely!"
+echo "📝 Keep the secret file safe; it is the only copy of the client secret!"
 echo ""
 echo "🔧 To use this service account for kubectl:"
 echo "1. Create a kubeconfig with these credentials"

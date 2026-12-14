@@ -9,13 +9,36 @@ Never connect directly to resource providers.
 """
 import os
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 import requests
+
+from .ui import eprint
 
 # Well-known tenant GUID for the default "ITL" system tenant
 # This is used for global/tenant-scoped resources (tenants, locations, management groups,
 # subscriptions)
 SYSTEM_TENANT_GUID = "00000000-0000-0000-0000-000000000001"
+
+# HTTPS is required. Plain http is accepted only for a loopback host, and only when the user
+# passes --insecure-local (which sets INSECURE_LOCAL_ENV for this process).
+DEFAULT_API_URL = "https://localhost:8081"
+INSECURE_LOCAL_ENV = "ITLC_ALLOW_INSECURE_LOCAL"
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def validate_api_url(url: str) -> str:
+    """Return the API URL without a trailing slash, or raise ValueError if it is not https."""
+    parsed = urlparse(url)
+    if parsed.scheme == "https" and parsed.hostname:
+        return url.rstrip("/")
+    local_ok = os.getenv(INSECURE_LOCAL_ENV, "").strip().lower() in ("1", "true", "yes")
+    if parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS and local_ok:
+        return url.rstrip("/")
+    raise ValueError(
+        f"API URL must use https:// (got {url!r}). For local development, pass "
+        "--insecure-local with an http:// URL on localhost."
+    )
 
 
 class ControlPlaneClient:
@@ -36,12 +59,16 @@ class ControlPlaneClient:
         Initialize ControlPlaneClient.
         
         Args:
-            base_url: API Gateway URL (default: http://localhost:8081)
+            base_url: API Gateway URL, https only (default: https://localhost:8081)
             access_token: Bearer token for authentication (from OIDC)
         """
         # ALWAYS use Gateway - no direct provider communication
-        self.base_url = (base_url or os.getenv('CONTROLPLANE_API_URL', 'http://localhost:8081')).rstrip('/')
-        self.access_token = access_token or os.getenv('CONTROLPLANE_TOKEN')
+        self.base_url = validate_api_url(
+            base_url or os.getenv('CONTROLPLANE_API_URL', DEFAULT_API_URL)
+        )
+        # The token is never read from the environment; callers pass the keyring session token
+        # (see credential_input.resolve_controlplane_token).
+        self.access_token = access_token
         
         self.headers = {
             'Content-Type': 'application/json',
@@ -82,7 +109,7 @@ class ControlPlaneClient:
                 return response.json()
             return None
         except Exception as e:
-            print(f"Error getting OpenAPI spec: {e}")
+            eprint(f"Error getting OpenAPI spec: {e}")
             return None
     
     # ==================== TENANTS ====================
@@ -142,11 +169,11 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             else:
-                print(f"Error creating tenant: {response.status_code} - {response.text}")
+                eprint(f"Error creating tenant: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def list_tenants(self) -> Optional[Dict]:
@@ -168,7 +195,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_tenant(self, tenant_id: str) -> Optional[Dict]:
@@ -188,14 +215,14 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             elif response.status_code == 404:
-                print(f"Tenant '{tenant_id}' not found")
+                eprint(f"Tenant '{tenant_id}' not found")
                 return None
             else:
-                print(f"Error getting tenant: {response.status_code} - {response.text}")
+                eprint(f"Error getting tenant: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_tenant(self, tenant_id: str) -> bool:
@@ -214,7 +241,7 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False
     
     # ==================== SUBSCRIPTIONS ====================
@@ -280,11 +307,11 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             else:
-                print(f"Error creating subscription: {response.status_code} - {response.text}")
+                eprint(f"Error creating subscription: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def list_subscriptions(self, tenant_id: str = None) -> Optional[Dict]:
@@ -310,7 +337,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_subscription(self, subscription_id: str) -> Optional[Dict]:
@@ -329,14 +356,14 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             elif response.status_code == 404:
-                print(f"Subscription '{subscription_id}' not found")
+                eprint(f"Subscription '{subscription_id}' not found")
                 return None
             else:
-                print(f"Error getting subscription: {response.status_code} - {response.text}")
+                eprint(f"Error getting subscription: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_subscription(self, subscription_id: str) -> bool:
@@ -354,7 +381,7 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False
     
     # ==================== LOCATIONS ====================
@@ -378,7 +405,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_location(self, location_name: str) -> Optional[Dict]:
@@ -397,14 +424,14 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             elif response.status_code == 404:
-                print(f"Location '{location_name}' not found")
+                eprint(f"Location '{location_name}' not found")
                 return None
             else:
-                print(f"Error getting location: {response.status_code} - {response.text}")
+                eprint(f"Error getting location: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def create_location(self,
@@ -469,14 +496,14 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             elif response.status_code == 409:
-                print(f"Location '{name}' already exists")
+                eprint(f"Location '{name}' already exists")
                 return None
             else:
-                print(f"Error creating location: {response.status_code} - {response.text}")
+                eprint(f"Error creating location: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_location(self, location_name: str) -> bool:
@@ -495,7 +522,7 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False
     
     # ==================== MANAGEMENT GROUPS ====================
@@ -554,14 +581,14 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             elif response.status_code == 409:
-                print(f"Management group '{name}' already exists")
+                eprint(f"Management group '{name}' already exists")
                 return None
             else:
-                print(f"Error creating management group: {response.status_code} - {response.text}")
+                eprint(f"Error creating management group: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def list_management_groups(self, tenant_id: str = None) -> Optional[Dict]:
@@ -582,7 +609,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_management_group(self, name: str) -> Optional[Dict]:
@@ -601,14 +628,14 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             elif response.status_code == 404:
-                print(f"Management group '{name}' not found")
+                eprint(f"Management group '{name}' not found")
                 return None
             else:
-                print(f"Error getting management group: {response.status_code} - {response.text}")
+                eprint(f"Error getting management group: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_management_group(self, name: str) -> bool:
@@ -627,7 +654,7 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False
     
     def list_extended_locations(self) -> Optional[Dict]:
@@ -648,7 +675,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     # ==================== RESOURCE GROUPS ====================
@@ -701,14 +728,14 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             elif response.status_code == 409:
-                print(f"Resource group '{name}' already exists in subscription {subscription_id}")
+                eprint(f"Resource group '{name}' already exists in subscription {subscription_id}")
                 return None
             else:
-                print(f"Error creating resource group: {response.status_code} - {response.text}")
+                eprint(f"Error creating resource group: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_resource_group(self, subscription_id: str, name: str) -> Optional[Dict]:
@@ -723,14 +750,14 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             elif response.status_code == 404:
-                print(f"Resource group '{name}' not found in subscription {subscription_id}")
+                eprint(f"Resource group '{name}' not found in subscription {subscription_id}")
                 return None
             else:
-                print(f"Error getting resource group: {response.status_code} - {response.text}")
+                eprint(f"Error getting resource group: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def list_resource_groups(self, subscription_id: str = None) -> Optional[Dict]:
@@ -758,11 +785,11 @@ class ControlPlaneClient:
             if response.status_code == 200:
                 return response.json()
             else:
-                print(f"Error listing resource groups: {response.status_code} - {response.text}")
+                eprint(f"Error listing resource groups: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_resource_group(self, subscription_id: str, name: str) -> bool:
@@ -786,7 +813,7 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False
     
     # ==================== DEPLOYMENTS ====================
@@ -817,7 +844,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def create_deployment(self,
@@ -847,11 +874,11 @@ class ControlPlaneClient:
             if response.status_code in [200, 201]:
                 return response.json()
             else:
-                print(f"Error creating deployment: {response.status_code} - {response.text}")
+                eprint(f"Error creating deployment: {response.status_code} - {response.text}")
                 return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def get_deployment(
@@ -880,7 +907,7 @@ class ControlPlaneClient:
             return None
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return None
     
     def delete_deployment(
@@ -906,5 +933,5 @@ class ControlPlaneClient:
             return response.status_code in [200, 204]
                 
         except Exception as e:
-            print(f"Error: {e}")
+            eprint(f"Error: {e}")
             return False

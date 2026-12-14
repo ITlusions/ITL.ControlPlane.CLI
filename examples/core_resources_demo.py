@@ -4,12 +4,26 @@ Example: Core Resources Management via ITLC CLI
 
 Demonstrates creating tenants, subscriptions, resource groups, and querying locations
 using the ITL Control Plane API Gateway.
+
+Authentication:
+  - Default: run 'itlc login' once. The access token comes from the keyring-backed session.
+  - Service account: pass --client-id and either --client-secret-file PATH or
+    --client-secret-stdin. The token is fetched with 'itlc get-token' and handed to each
+    resource command on stdin (--token-stdin). Neither the secret nor the token is printed
+    or placed on a command line.
 """
+import argparse
 import subprocess
 import json
 import os
 import sys
 from typing import Optional
+
+# Command groups that accept --token-stdin.
+TOKEN_AWARE_GROUPS = {'tenant', 'subscription', 'resourcegroup', 'location', 'managementgroup'}
+
+# Set only for service-account runs; sent to itlc on stdin, never in argv.
+service_token: Optional[str] = None
 
 
 class Colors:
@@ -33,15 +47,20 @@ def print_error(msg: str):
     print(f"{Colors.RED}✗{Colors.END} {msg}", file=sys.stderr)
 
 
-def run_command(cmd: list, capture_output: bool = True) -> Optional[str]:
+def run_command(cmd: list, capture_output: bool = True,
+                stdin_text: Optional[str] = None) -> Optional[str]:
     """Run CLI command and return output"""
+    if service_token and len(cmd) > 1 and cmd[0] == 'itlc' and cmd[1] in TOKEN_AWARE_GROUPS:
+        cmd = [*cmd, '--token-stdin']
+        stdin_text = service_token
     try:
         print(f"  $ {' '.join(cmd)}")
         result = subprocess.run(
             cmd,
             capture_output=capture_output,
             text=True,
-            check=True
+            check=True,
+            input=stdin_text
         )
         return result.stdout.strip() if capture_output else None
     except subprocess.CalledProcessError as e:
@@ -51,49 +70,63 @@ def run_command(cmd: list, capture_output: bool = True) -> Optional[str]:
         return None
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Core resources demo for the itlc CLI")
+    parser.add_argument('--client-id', help='Service account client ID (omit to use itlc login)')
+    secret = parser.add_mutually_exclusive_group()
+    secret.add_argument('--client-secret-file', metavar='PATH',
+                        help='Read the service account client secret from this file')
+    secret.add_argument('--client-secret-stdin', action='store_true',
+                        help='Read the service account client secret from stdin')
+    args = parser.parse_args()
+    if args.client_id and not (args.client_secret_file or args.client_secret_stdin):
+        parser.error('--client-id needs --client-secret-file or --client-secret-stdin')
+    if args.client_secret_file or args.client_secret_stdin:
+        if not args.client_id:
+            parser.error('a client secret option needs --client-id')
+    return args
+
+
+def fetch_service_token(args: argparse.Namespace) -> str:
+    """Get a token for the service account. The token is returned, never printed."""
+    cmd = ['itlc', 'get-token', '--client-id', args.client_id, '--output', 'token']
+    stdin_text = None
+    if args.client_secret_stdin:
+        cmd.append('--client-secret-stdin')
+        stdin_text = sys.stdin.read()
+    else:
+        cmd += ['--client-secret-file', args.client_secret_file]
+    token = run_command(cmd, stdin_text=stdin_text)
+    if not token:
+        print_error("Failed to get a service account token")
+        sys.exit(1)
+    return token
+
+
 def main():
     """Main workflow: Setup and manage Core resources"""
-    
+    global service_token
+
     print(f"\n{Colors.BOLD}ITL Core Resources Management Demo{Colors.END}\n")
-    
+    args = parse_args()
+
     # Step 1: Verify environment
     print_step("Step 1: Verify environment")
     api_url = os.getenv('CONTROLPLANE_API_URL')
-    token = os.getenv('CONTROLPLANE_TOKEN')
-    
+
     if not api_url:
         print_error("CONTROLPLANE_API_URL not set")
         print("  Set it: export CONTROLPLANE_API_URL='http://localhost:8080'")
         sys.exit(1)
-    
+
     print_success(f"API Gateway URL: {api_url}")
-    
-    if not token:
-        print("  No CONTROLPLANE_TOKEN set, attempting to get token...")
-        # Try to get token (requires service account credentials)
-        client_id = os.getenv('KEYCLOAK_CLIENT_ID')
-        client_secret = os.getenv('KEYCLOAK_CLIENT_SECRET')
-        
-        if client_id and client_secret:
-            token = run_command([
-                'itlc', 'get-token',
-                '--client-id', client_id,
-                '--client-secret', client_secret,
-                '--output', 'token'
-            ])
-            if token:
-                os.environ['CONTROLPLANE_TOKEN'] = token
-                print_success("Token obtained successfully")
-            else:
-                print_error("Failed to get token")
-                sys.exit(1)
-        else:
-            print_error("No authentication available")
-            print("  Either set CONTROLPLANE_TOKEN or provide KEYCLOAK credentials")
-            sys.exit(1)
+
+    if args.client_id:
+        service_token = fetch_service_token(args)
+        print_success("Service account token obtained (passed to itlc on stdin)")
     else:
-        print_success("Token found in environment")
-    
+        print_success("Using the itlc login session (run 'itlc login' first if this fails)")
+
     # Step 2: List available locations
     print_step("Step 2: List available locations")
     locations_json = run_command(['itlc', 'location', 'list', '--output', 'json'])

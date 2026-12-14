@@ -74,7 +74,7 @@ def main():
         output_credential(token, expiry)
         
     except Exception as e:
-        print(f"❌ Authentication failed: {e}", file=sys.stderr)
+        print(f"FAIL: Authentication failed: {e}", file=sys.stderr)
         sys.exit(1)
 
 

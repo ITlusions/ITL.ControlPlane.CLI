@@ -19,8 +19,23 @@ from typing import Optional
 
 from itl_controlplane_sdk.auth import client as auth_client
 
+from .exit_codes import EXIT_AUTH
+
 FORGEJO_HOST = "git.itlusions.com"
 GIT_SCOPE = "git.push"
+
+
+def read_request_attributes(stream) -> dict:
+    """Parse git's credential request (key=value lines, ended by a blank line) from `stream`."""
+    attributes = {}
+    for line in stream:
+        line = line.rstrip("\r\n")
+        if not line:
+            break
+        key, separator, value = line.partition("=")
+        if separator:
+            attributes[key] = value
+    return attributes
 
 
 def status(keycloak_url: str, realm: str) -> Optional[dict]:
@@ -47,11 +62,11 @@ def credential_helper(keycloak_url: str, realm: str, operation: str) -> None:
     if operation != "get":
         return
 
-    # Read and discard git's request attributes (protocol=.../host=...) from stdin - not
-    # needed here since this helper is only ever registered for one specific host.
-    for line in sys.stdin:
-        if not line.strip():
-            break
+    # Only answer for the one host this helper is for. Any other host gets no output, so git
+    # moves on to its next helper and this token is never sent elsewhere.
+    attributes = read_request_attributes(sys.stdin)
+    if attributes.get("protocol") != "https" or attributes.get("host") != FORGEJO_HOST:
+        return
 
     token = _get_fresh_access_token(keycloak_url, realm)
     if not token:
@@ -59,7 +74,7 @@ def credential_helper(keycloak_url: str, realm: str, operation: str) -> None:
             "itlc git credential: not logged in - run 'itlc login --scope git' first",
             file=sys.stderr,
         )
-        sys.exit(1)
+        sys.exit(EXIT_AUTH)
 
     # Forgejo's git-smart-HTTP accepts any non-empty username alongside a bearer-style token
     # in the password field for this flow; the literal value is irrelevant to the Authorized

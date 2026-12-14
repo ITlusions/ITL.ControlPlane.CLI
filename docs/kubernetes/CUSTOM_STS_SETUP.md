@@ -596,8 +596,9 @@ response = requests.get('https://api.yourcompany.com/resource', headers=headers)
 # Get token
 TOKEN=$(itlc get-token)
 
-# Use with kubectl
-kubectl --token="$TOKEN" get pods
+# Use with kubectl: configure the exec plugin in your kubeconfig (see the kubectl setup above)
+# instead of passing the token with --token, which exposes it in the process list
+kubectl get pods
 ```
 
 ## Support

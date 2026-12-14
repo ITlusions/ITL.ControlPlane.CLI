@@ -48,13 +48,14 @@ curl -H "Authorization: Bearer $TOKEN" https://api.example.com
 
 ### Service Account (CI/CD)
 ```bash
-# Set credentials
+# Client ID from the environment; secret from a file (or --client-secret-stdin)
 export KEYCLOAK_CLIENT_ID=my-service
-export KEYCLOAK_CLIENT_SECRET=secret
 
 # Get token
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service.secret --output=token)
 ```
+
+`KEYCLOAK_CLIENT_SECRET` is no longer read. Client secrets are never accepted as a flag value or an environment variable.
 
 ### Multi-Realm
 ```bash
@@ -92,7 +93,7 @@ itlc whoami                   # Show current user
 itlc get-token                # Get access token
 itlc get-token --output=token # Token only (for scripts)
 itlc inspect <token>          # Decode JWT
-itlc introspect <token>       # Validate token
+itlc introspect -             # Validate token read from stdin (use "-" to keep it off the command line)
 
 # Realm Management
 itlc realm show               # Show current realm

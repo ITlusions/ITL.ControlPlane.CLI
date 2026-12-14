@@ -8,27 +8,8 @@ from typing import Optional
 import click
 
 from .controlplane_client import ControlPlaneClient
-
-
-class Colors:
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    RED = '\033[91m'
-    CYAN = '\033[96m'
-    BOLD = '\033[1m'
-    END = '\033[0m'
-
-
-def print_success(msg):
-    click.echo(f"{Colors.GREEN}✓{Colors.END} {msg}")
-
-
-def print_error(msg):
-    click.echo(f"{Colors.RED}✗{Colors.END} {msg}", err=True)
-
-
-def print_info(msg):
-    click.echo(f"{Colors.CYAN}ℹ{Colors.END} {msg}")
+from .credential_input import controlplane_token_option
+from .ui import print_error, print_info, print_success  # noqa: F401 - re-exported for commands
 
 
 def print_json(data):
@@ -37,8 +18,11 @@ def print_json(data):
 
 
 def get_client(api_url: Optional[str] = None, token: Optional[str] = None) -> ControlPlaneClient:
-    """Initialize ControlPlane client (always uses Gateway)"""
-    return ControlPlaneClient(base_url=api_url, access_token=token)
+    """Initialize ControlPlane client (always uses Gateway, https only)"""
+    try:
+        return ControlPlaneClient(base_url=api_url, access_token=token)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 # ==================== TENANT COMMANDS ====================
@@ -56,7 +40,7 @@ def tenant():
 @click.option('--location', default='westeurope', help='Azure location')
 @click.option('--tag', multiple=True, help='Tags in key=value format')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
 def tenant_create(name, display_name, domain, location, tag, api_url, token, output):
     """Create a new tenant"""
@@ -89,7 +73,7 @@ def tenant_create(name, display_name, domain, location, tag, api_url, token, out
 
 @tenant.command('list')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='table')
 def tenant_list(api_url, token, output):
     """List all tenants"""
@@ -119,7 +103,7 @@ def tenant_list(api_url, token, output):
 @tenant.command('get')
 @click.argument('tenant_id')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='json')
 def tenant_get(tenant_id, api_url, token, output):
     """Get tenant details"""
@@ -143,7 +127,7 @@ def tenant_get(tenant_id, api_url, token, output):
 @tenant.command('delete')
 @click.argument('tenant_id')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--yes', '-y', is_flag=True, help='Skip confirmation')
 def tenant_delete(tenant_id, api_url, token, yes):
     """Delete a tenant"""
@@ -177,7 +161,7 @@ def subscription():
 @click.option('--location', default='westeurope', help='Azure location')
 @click.option('--tag', multiple=True, help='Tags in key=value format')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
 def subscription_create(
     name, display_name, tenant_id, management_group_id, state, location, tag, api_url, token, output
@@ -215,7 +199,7 @@ def subscription_create(
 @subscription.command('list')
 @click.option('--tenant-id', help='Filter by tenant ID')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='table')
 def subscription_list(tenant_id, api_url, token, output):
     """List all subscriptions"""
@@ -244,7 +228,7 @@ def subscription_list(tenant_id, api_url, token, output):
 @subscription.command('get')
 @click.argument('subscription_id')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='json')
 def subscription_get(subscription_id, api_url, token, output):
     """Get subscription details"""
@@ -268,7 +252,7 @@ def subscription_get(subscription_id, api_url, token, output):
 @subscription.command('delete')
 @click.argument('subscription_id')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--yes', '-y', is_flag=True, help='Skip confirmation')
 def subscription_delete(subscription_id, api_url, token, yes):
     """Delete a subscription"""
@@ -303,7 +287,7 @@ def resourcegroup():
 @click.option('--tenant-id', help='Direct tenant ID for tenant linking')
 @click.option('--tag', multiple=True, help='Tags in key=value format')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
 def resourcegroup_create(
     name, subscription_id, location, managed_by, tenant_id, tag, api_url, token, output
@@ -341,7 +325,7 @@ def resourcegroup_create(
 @resourcegroup.command('list')
 @click.option('--subscription-id', help='Filter by subscription ID')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='table')
 def resourcegroup_list(subscription_id, api_url, token, output):
     """List all resource groups"""
@@ -368,7 +352,7 @@ def resourcegroup_list(subscription_id, api_url, token, output):
 @click.argument('subscription_id')
 @click.argument('name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='json')
 def resourcegroup_get(subscription_id, name, api_url, token, output):
     """Get resource group details"""
@@ -396,7 +380,7 @@ def resourcegroup_get(subscription_id, name, api_url, token, output):
 @click.argument('subscription_id')
 @click.argument('name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--yes', '-y', is_flag=True, help='Skip confirmation')
 def resourcegroup_delete(subscription_id, name, api_url, token, yes):
     """Delete a resource group"""
@@ -423,7 +407,7 @@ def location():
 
 @location.command('list')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='table')
 def location_list(api_url, token, output):
     """List all available locations"""
@@ -449,7 +433,7 @@ def location_list(api_url, token, output):
 @location.command('get')
 @click.argument('location_name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='json')
 def location_get(location_name, api_url, token, output):
     """Get location details"""
@@ -482,7 +466,7 @@ def location_get(location_name, api_url, token, output):
 @click.option('--latitude', help='Geographic latitude')
 @click.option('--longitude', help='Geographic longitude')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
 def location_create(
     name, display_name, region, location_type, latitude, longitude, api_url, token, output
@@ -519,7 +503,7 @@ def location_create(
 @location.command('delete')
 @click.argument('location_name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--yes', '-y', is_flag=True, help='Skip confirmation')
 def location_delete(location_name, api_url, token, yes):
     """Delete a location"""
@@ -550,7 +534,7 @@ def managementgroup():
 @click.option('--parent-id', help='Parent management group ID')
 @click.option('--tenant-id', help='Associated tenant ID')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table', 'id']), default='table')
 def managementgroup_create(name, display_name, parent_id, tenant_id, api_url, token, output):
     """Create a new management group"""
@@ -582,7 +566,7 @@ def managementgroup_create(name, display_name, parent_id, tenant_id, api_url, to
 
 @managementgroup.command('list')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='table')
 def managementgroup_list(api_url, token, output):
     """List all management groups"""
@@ -611,7 +595,7 @@ def managementgroup_list(api_url, token, output):
 @managementgroup.command('get')
 @click.argument('name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--output', '-o', type=click.Choice(['json', 'table']), default='json')
 def managementgroup_get(name, api_url, token, output):
     """Get management group details"""
@@ -637,7 +621,7 @@ def managementgroup_get(name, api_url, token, output):
 @managementgroup.command('delete')
 @click.argument('name')
 @click.option('--api-url', envvar='CONTROLPLANE_API_URL', help='API Gateway URL')
-@click.option('--token', envvar='CONTROLPLANE_TOKEN', help='Authentication token')
+@controlplane_token_option
 @click.option('--yes', '-y', is_flag=True, help='Skip confirmation')
 def managementgroup_delete(name, api_url, token, yes):
     """Delete a management group"""

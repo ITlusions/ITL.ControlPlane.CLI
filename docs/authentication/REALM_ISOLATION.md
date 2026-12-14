@@ -111,8 +111,8 @@ Returns tokens **only for the authenticated realm**:
 
 ```bash
 # Authenticated to 'production'
-$ itlc get-token
-eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...  # Production token
+$ itlc get-token --output=token
+<access token for production, printed on stdout>  # never paste real tokens into docs or tickets
 
 # Cannot get tokens for 'staging' without authenticating
 ```
