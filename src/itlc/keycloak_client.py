@@ -9,7 +9,7 @@ from typing import Dict, Optional
 import requests
 
 from itlc import webfinger
-from itlc.ui import eprint
+from itlc.errors import NetworkError, check_response
 
 
 class KeycloakClient:
@@ -38,75 +38,60 @@ class KeycloakClient:
         # Remove trailing slash
         self.keycloak_url = self.keycloak_url.rstrip('/')
     
-    def get_access_token(self, client_id: str, client_secret: str) -> Optional[Dict]:
+    def _post_form(self, path: str, data: Dict[str, str], action: str) -> Dict:
+        """POST a form to a realm endpoint. Connection failures raise NetworkError and error
+        statuses raise AuthError, NotFoundError or ApiError (see errors.py)."""
+        url = f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect/{path}"
+        try:
+            response = requests.post(url, data=data, timeout=10)
+        except requests.exceptions.RequestException as exc:
+            raise NetworkError(f"Cannot reach Keycloak at {self.keycloak_url}: {exc}") from exc
+        return check_response(
+            response, action, not_found=f"Realm '{self.realm}' not found at {self.keycloak_url}"
+        ).json()
+
+    def get_access_token(self, client_id: str, client_secret: str) -> Dict:
         """
         Get access token using client credentials flow.
-        
+
         Args:
             client_id: Service account client ID
             client_secret: Service account client secret
-            
+
         Returns:
-            Token response dictionary or None on failure
+            Token response dictionary. Raises ItlcError on failure.
         """
-        try:
-            token_url = f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect/token"
-            
-            response = requests.post(
-                token_url,
-                data={
-                    'grant_type': 'client_credentials',
-                    'client_id': client_id,
-                    'client_secret': client_secret
-                },
-                timeout=10
-            )
-            
-            if response.status_code == 200:
-                return response.json()
-            else:
-                return None
-                
-        except Exception as e:
-            eprint(f"Error getting access token: {e}")
-            return None
-    
-    def introspect_token(self, token: str, client_id: str, client_secret: str) -> Optional[Dict]:
+        return self._post_form(
+            "token",
+            {
+                'grant_type': 'client_credentials',
+                'client_id': client_id,
+                'client_secret': client_secret
+            },
+            action="get an access token",
+        )
+
+    def introspect_token(self, token: str, client_id: str, client_secret: str) -> Dict:
         """
         Introspect a token to check validity.
-        
+
         Args:
             token: Access token to introspect
             client_id: Client ID for authentication
             client_secret: Client secret for authentication
-            
+
         Returns:
-            Introspection result or None
+            Introspection result. Raises ItlcError on failure.
         """
-        try:
-            introspect_url = (
-                f"{self.keycloak_url}/realms/{self.realm}/protocol/openid-connect/token/introspect"
-            )
-            
-            response = requests.post(
-                introspect_url,
-                data={
-                    'token': token,
-                    'client_id': client_id,
-                    'client_secret': client_secret
-                },
-                timeout=10
-            )
-            
-            if response.status_code == 200:
-                return response.json()
-            else:
-                return None
-                
-        except Exception as e:
-            eprint(f"Error introspecting token: {e}")
-            return None
-    
+        return self._post_form(
+            "token/introspect",
+            {
+                'token': token,
+                'client_id': client_id,
+                'client_secret': client_secret
+            },
+            action="introspect the token",
+        )
     def get_credentials_from_env(self) -> Optional[Dict]:
         """
         Get service-account credentials from mounted secret files.
