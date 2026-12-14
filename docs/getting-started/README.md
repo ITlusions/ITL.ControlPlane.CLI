@@ -73,12 +73,11 @@ kubectl get pods
 
 ### API Access (CI/CD)
 ```bash
-# Set credentials
+# Client ID from the environment; secret from a file or stdin (never an environment variable)
 export KEYCLOAK_CLIENT_ID=my-service
-export KEYCLOAK_CLIENT_SECRET=secret
 
 # Get token
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service.secret --output=token)
 
 # Call API
 curl -H "Authorization: Bearer $TOKEN" \
@@ -107,9 +106,9 @@ export KEYCLOAK_URL=https://keycloak.company.com
 # Realm (optional, default: itlusions)
 export KEYCLOAK_REALM=production
 
-# Service account credentials (for automation)
+# Service account client ID (for automation); pass the secret with --client-secret-file
+# or --client-secret-stdin. KEYCLOAK_CLIENT_SECRET is no longer read.
 export KEYCLOAK_CLIENT_ID=my-service
-export KEYCLOAK_CLIENT_SECRET=secret
 ```
 
 ### Config File
@@ -197,12 +196,11 @@ itlc login --debug
 
 ### Token Issues
 ```bash
-# Inspect token
-TOKEN=$(itlc get-token --output=token)
-itlc inspect $TOKEN --decode
+# Inspect the login session's token without putting it on the command line
+itlc get-token --output=token | itlc inspect - --decode
 
-# Validate token
-itlc introspect $TOKEN
+# Validate it (the token is read from stdin)
+itlc get-token --output=token | itlc introspect -
 
 # Refresh token
 itlc logout

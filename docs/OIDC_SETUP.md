@@ -86,7 +86,16 @@ itlc configure oidc --no-test
 
 # Specify cluster name
 itlc configure oidc --cluster-name my-cluster
+
+# Apply a downloaded cluster config only if it matches its published SHA256
+itlc configure oidc --cluster-config-sha256 <published-sha256>
+
+# Allow sudo to install kubectl into /usr/local/bin (off by default; only when no user-writable
+# directory is on PATH)
+itlc configure oidc --allow-sudo
 ```
+
+kubectl is installed at a pinned version (v1.37.4) and its download is verified by SHA256 before it is installed. Without `--cluster-config-sha256`, the embedded fallback cluster configuration is used. TLS is always verified; no option disables it.
 
 ### What It Does
 
@@ -169,7 +178,7 @@ current-context: itl-python
 clusters:
   - cluster:
       server: https://10.99.100.4:6443
-      insecure-skip-tls-verify: true  # For development only!
+      certificate-authority-data: <base64 CA certificate of the cluster>  # TLS is always verified; never skip it
     name: my-cluster
 
 contexts:
@@ -400,17 +409,15 @@ docker run --rm itlc-test python -m itlc.oidc_auth
 
 ## Integration with CI/CD
 
-For CI/CD pipelines, use service account tokens instead of interactive OIDC:
+For CI/CD pipelines, keep the client secret in a file or in the CI secret store and pass it on stdin. `itlc get-token` prints the token on stdout, so the secret and the token never appear on a command line:
 
 ```bash
-# Get service account token
-TOKEN=$(itlc get-token --client-id=${CLIENT_ID} --client-secret=${CLIENT_SECRET} --output=token)
-
-# Use with kubectl
-kubectl --token=$TOKEN get nodes
+# Secret from a file (or pipe it in with --client-secret-stdin)
+itlc get-token --client-id "$CLIENT_ID" --client-secret-file "$SECRET_FILE" --output token \
+    | itlc tenant list --token-stdin
 ```
 
-See [docs/kubernetes/SERVICE-ACCOUNTS.md](../kubernetes/SERVICE-ACCOUNTS.md) for more details.
+Do not pass the token to kubectl with `kubectl --token=...`: that puts it in the process argument list and in shell history. Use the OIDC kubeconfig above (kubelogin fetches the token itself) for kubectl access. See [docs/kubernetes/SERVICE-ACCOUNTS.md](../kubernetes/SERVICE-ACCOUNTS.md) for more details.
 
 ## References
 

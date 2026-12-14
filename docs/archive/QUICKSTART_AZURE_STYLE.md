@@ -49,12 +49,11 @@ itlc logout
 Perfect for automation and pipelines.
 
 ```bash
-# 1. Set credentials
+# 1. Set credentials (the secret is read from a file; KEYCLOAK_CLIENT_SECRET is no longer read)
 export KEYCLOAK_CLIENT_ID=my-service-account
-export KEYCLOAK_CLIENT_SECRET=secret
 
 # 2. Get token
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service-account.secret --output=token)
 
 # 3. Use it!
 curl -H "Authorization: Bearer $TOKEN" https://api.example.com
@@ -106,9 +105,10 @@ itlc logout          # Optional cleanup
 # GitHub Actions
 - name: Authenticate
   run: |
-    TOKEN=$(itlc get-token \
-      --client-id=${{ secrets.CLIENT_ID }} \
-      --client-secret=${{ secrets.CLIENT_SECRET }} \
+    # Secret on stdin, never on the command line; the token is masked and not written to the log
+    TOKEN=$(printf '%s' "$CLIENT_SECRET" | itlc get-token \
+      --client-id="$CLIENT_ID" \
+      --client-secret-stdin \
       --output=token)
     echo "::add-mask::$TOKEN"
     echo "API_TOKEN=$TOKEN" >> $GITHUB_ENV

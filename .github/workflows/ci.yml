@@ -42,7 +42,6 @@ run-name: >-
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: cli-ci-${{ github.ref }}

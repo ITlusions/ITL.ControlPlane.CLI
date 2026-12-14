@@ -4,6 +4,7 @@ import pytest
 from click.testing import CliRunner
 
 from itlc import __main__ as cli_main
+from itlc.ui import symbol
 
 
 class _Stream:
@@ -15,12 +16,12 @@ class _Stream:
 
 def test_symbol_falls_back_to_ascii_on_a_legacy_console():
     """A glyph the console encoding cannot print is replaced by its ASCII fallback."""
-    assert cli_main._symbol("\u2713", "+", _Stream("cp1252")) == "+"
+    assert symbol("\u2713", "+", _Stream("cp1252")) == "+"
 
 
 def test_symbol_keeps_glyph_on_a_unicode_console():
     """A glyph the console encoding can print is kept as-is."""
-    assert cli_main._symbol("\u2713", "+", _Stream("utf-8")) == "\u2713"
+    assert symbol("\u2713", "+", _Stream("utf-8")) == "\u2713"
 
 
 def test_whoami_without_login_exits_with_failure():
@@ -43,6 +44,9 @@ def test_removed_commands_are_gone(command):
     """clear-cache and cache-list are gone; realm keeps only show."""
     result = CliRunner().invoke(cli_main.cli, [command, "--help"])
     if command == "realm":
-        assert "show" in result.output and "discover" not in result.output and "set" not in result.output
+        assert (
+            "show" in result.output and "discover" not in result.output
+            and "set" not in result.output
+        )
     else:
         assert result.exit_code != 0

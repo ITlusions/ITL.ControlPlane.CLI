@@ -250,12 +250,11 @@ itlc realm show
 ### CI/CD Workflow (No Interactive Login)
 
 ```bash
-# Use service account
+# Use service account (the secret is read from a file; KEYCLOAK_CLIENT_SECRET is no longer read)
 export KEYCLOAK_CLIENT_ID=my-service-account
-export KEYCLOAK_CLIENT_SECRET=secret
 
 # Get token (no browser, no login needed)
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service-account.secret --output=token)
 
 # Use in pipeline
 curl -H "Authorization: Bearer $TOKEN" https://api.example.com/deploy

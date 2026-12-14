@@ -117,14 +117,15 @@ curl -H "Authorization: Bearer $TOKEN" https://api.example.com
 ### Mode 2: Service Account (Machine Token)
 
 ```bash
-# Set credentials
+# Client ID from the environment; the secret comes from a file, never from an environment variable
 export KEYCLOAK_CLIENT_ID=my-service-account
-export KEYCLOAK_CLIENT_SECRET=secret
 
 # Get token
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service-account.secret --output=token)
 curl -H "Authorization: Bearer $TOKEN" https://api.example.com
 ```
+
+The secret can also be piped in with `--client-secret-stdin`. `KEYCLOAK_CLIENT_SECRET` is no longer read.
 
 **Use cases:**
 - CI/CD pipelines
@@ -170,12 +171,12 @@ itlc realm show
 ### CI/CD Workflow
 
 ```bash
-# Use service account (no interactive login)
+# Use service account (no interactive login); the secret goes in on stdin
 export KEYCLOAK_CLIENT_ID=${{ secrets.CLIENT_ID }}
-export KEYCLOAK_CLIENT_SECRET=${{ secrets.CLIENT_SECRET }}
+# CLIENT_SECRET is provided by the CI secret store to this step; it is not exported by itlc
 
 # Get token
-TOKEN=$(itlc get-token --output=token)
+TOKEN=$(printf '%s' "$CLIENT_SECRET" | itlc get-token --client-secret-stdin --output=token)
 
 # Use in pipeline
 curl -H "Authorization: Bearer $TOKEN" https://api.example.com/deploy

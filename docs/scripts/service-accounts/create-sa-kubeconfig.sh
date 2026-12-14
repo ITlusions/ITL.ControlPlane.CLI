@@ -10,9 +10,15 @@ KEYCLOAK_URL="https://sts.itlusions.com"
 REALM="itlusions"
 CLIENT_ID="kubernetes-automation-sa"
 
+# Files holding the secret live in a 700 temp dir that is removed on exit
+umask 077
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
 # Prompt for client secret
 read -s -p "Enter the client secret for $CLIENT_ID: " CLIENT_SECRET
 echo ""
+printf '%s' "$CLIENT_SECRET" > "$TMP_DIR/client_secret"
 
 # Get Kubernetes cluster info
 CLUSTER_URL=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
@@ -27,7 +33,7 @@ TOKEN_RESPONSE=$(curl -s -X POST \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials" \
   -d "client_id=$CLIENT_ID" \
-  -d "client_secret=$CLIENT_SECRET")
+  --data-urlencode "client_secret@$TMP_DIR/client_secret")
 
 ACCESS_TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.access_token')
 

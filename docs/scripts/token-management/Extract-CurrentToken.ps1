@@ -1,5 +1,12 @@
 # PowerShell script to extract current OIDC token from your logged-in session
-# This extracts the token from your current kubectl context
+# This extracts the token from your current kubectl context.
+# The token is written to files readable only by the current user; it is never printed.
+
+function Set-OwnerOnlyFile {
+    param([string]$Path)
+    # Drop inherited ACLs and grant only the current user (Windows equivalent of mode 600).
+    icacls $Path /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
+}
 
 Write-Host "🔑 Extracting Current OIDC Token" -ForegroundColor Cyan
 Write-Host "================================" -ForegroundColor Cyan
@@ -34,13 +41,15 @@ try {
             
             Write-Host ""
             Write-Host "🔐 Token Information:" -ForegroundColor Cyan
-            Write-Host "Access Token (first 50 chars): $($TokenData.status.token.Substring(0,50))..." -ForegroundColor Gray
+            Write-Host "Access token: received (not printed)" -ForegroundColor Gray
             Write-Host "Expiration: $($TokenData.status.expirationTimestamp)" -ForegroundColor Gray
-            
-            # Save token to file
+
+            # Save token to an owner-only file
             $TokenFile = "$env:TEMP\k8s-current-token.txt"
+            if (-not (Test-Path $TokenFile)) { New-Item -ItemType File -Path $TokenFile | Out-Null }
+            Set-OwnerOnlyFile -Path $TokenFile
             $TokenData.status.token | Out-File -FilePath $TokenFile -Encoding UTF8 -NoNewline
-            Write-Host "💾 Token saved to: $TokenFile" -ForegroundColor Green
+            Write-Host "💾 Token saved to (owner-only): $TokenFile" -ForegroundColor Green
             
             # Create a simple kubeconfig with this token
             $SimpleConfigPath = "$env:USERPROFILE\.kube\config-token-only"
@@ -67,8 +76,10 @@ contexts:
 current-context: token-context
 "@
             
+            if (-not (Test-Path $SimpleConfigPath)) { New-Item -ItemType File -Path $SimpleConfigPath | Out-Null }
+            Set-OwnerOnlyFile -Path $SimpleConfigPath
             $SimpleConfig | Out-File -FilePath $SimpleConfigPath -Encoding UTF8
-            Write-Host "📁 Simple token kubeconfig created: $SimpleConfigPath" -ForegroundColor Green
+            Write-Host "📁 Simple token kubeconfig created (owner-only): $SimpleConfigPath" -ForegroundColor Green
             
         } else {
             Write-Host "❌ Failed to get token with kubelogin" -ForegroundColor Red
@@ -78,11 +89,12 @@ current-context: token-context
         Write-Host "✅ Using auth-provider (legacy)" -ForegroundColor Green
         $AuthConfig = $CurrentUser.user.'auth-provider'.config
         
+        # Only report presence; token values are never printed.
         if ($AuthConfig.'id-token') {
-            Write-Host "🔐 ID Token found: $($AuthConfig.'id-token'.Substring(0,50))..." -ForegroundColor Gray
+            Write-Host "🔐 ID token present (not printed)" -ForegroundColor Gray
         }
         if ($AuthConfig.'refresh-token') {
-            Write-Host "🔄 Refresh Token found: $($AuthConfig.'refresh-token'.Substring(0,50))..." -ForegroundColor Gray
+            Write-Host "🔄 Refresh token present (not printed)" -ForegroundColor Gray
         }
     }
     else {

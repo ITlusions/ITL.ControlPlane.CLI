@@ -10,6 +10,29 @@ import yaml
 import os
 from datetime import datetime, timedelta
 
+REDACTED = "<redacted>"
+SENSITIVE_MARKERS = ("token", "secret")
+
+
+def write_owner_only(path, text):
+    """Write text to path readable and writable by the owner only (0600 on POSIX)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
+def redact(value, key=""):
+    """Return a copy of a config structure with token and secret values replaced."""
+    if isinstance(value, dict):
+        return {k: redact(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v, key) for v in value]
+    text = f"{key} {value}".lower()
+    if any(marker in text for marker in SENSITIVE_MARKERS):
+        return REDACTED
+    return value
+
+
 class KubernetesTokenManager:
     def __init__(self):
         self.kubeconfig_path = os.path.expanduser("~/.kube/config")
@@ -110,10 +133,9 @@ type: kubernetes.io/service-account-token
         }
         
         config_path = f"{os.path.expanduser('~')}/.kube/config-persistent"
-        with open(config_path, "w") as f:
-            yaml.dump(config, f, default_flow_style=False)
-        
-        print(f"✅ Persistent kubeconfig created: {config_path}")
+        write_owner_only(config_path, yaml.dump(config, default_flow_style=False))
+
+        print(f"✅ Persistent kubeconfig created (owner-only): {config_path}")
         print(f"🔧 To use: export KUBECONFIG={config_path}")
         return config_path
     
@@ -165,7 +187,7 @@ Enter choice (1-3): """).strip()
             config_path = manager.create_persistent_kubeconfig(token_info)
             
             print("\n✅ Service Account Token Created!")
-            print(f"🔐 Token: {token_info['token'][:50]}...")
+            print("🔐 Token stored in the kubeconfig above (not printed)")
             print(f"📁 Config: {config_path}")
             print(f"🧪 Test: KUBECONFIG={config_path} kubectl get nodes")
             
@@ -178,11 +200,11 @@ Enter choice (1-3): """).strip()
         
         if oidc_info:
             print("✅ OIDC configuration found:")
-            print(json.dumps(oidc_info, indent=2))
-            
+            # Token and secret values are redacted; only the key names and non-secret settings show.
+            print(json.dumps(redact(oidc_info), indent=2))
+
             if "refresh-token" in oidc_info:
-                print(f"\n🔄 Refresh Token: {oidc_info['refresh-token'][:50]}...")
-                print("💾 Save this refresh token for automation!")
+                print("\n🔄 A refresh token is present in the kubeconfig (not printed)")
         else:
             print("⚠️ No OIDC token information found")
 

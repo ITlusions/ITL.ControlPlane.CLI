@@ -9,6 +9,7 @@ from typing import Dict, Optional
 import requests
 
 from itlc import webfinger
+from itlc.ui import eprint
 
 
 class KeycloakClient:
@@ -67,7 +68,7 @@ class KeycloakClient:
                 return None
                 
         except Exception as e:
-            print(f"Error getting access token: {e}")
+            eprint(f"Error getting access token: {e}")
             return None
     
     def introspect_token(self, token: str, client_id: str, client_secret: str) -> Optional[Dict]:
@@ -103,37 +104,21 @@ class KeycloakClient:
                 return None
                 
         except Exception as e:
-            print(f"Error introspecting token: {e}")
+            eprint(f"Error introspecting token: {e}")
             return None
     
     def get_credentials_from_env(self) -> Optional[Dict]:
         """
-        Get credentials from environment variables.
-        
-        Tries multiple sources:
-        1. KEYCLOAK_CLIENT_ID + KEYCLOAK_CLIENT_SECRET
-        2. ITL_CLIENT_ID + ITL_CLIENT_SECRET
-        3. Mounted secrets at /etc/secrets/keycloak/
-        
+        Get service-account credentials from mounted secret files.
+
+        The client secret is never taken from an environment variable: environment variables
+        are visible to child processes and to anyone who can read /proc, so they are not an
+        acceptable home for it. Callers that have no mounted secret must supply the secret via
+        --client-secret-stdin, --client-secret-file, or an interactive prompt.
+
         Returns:
             Dictionary with client_id and client_secret, or None
         """
-        # Try Keycloak-prefixed env vars
-        if os.getenv('KEYCLOAK_CLIENT_ID') and os.getenv('KEYCLOAK_CLIENT_SECRET'):
-            return {
-                'client_id': os.getenv('KEYCLOAK_CLIENT_ID'),
-                'client_secret': os.getenv('KEYCLOAK_CLIENT_SECRET'),
-                'source': 'environment'
-            }
-        
-        # Try ITL-prefixed env vars
-        if os.getenv('ITL_CLIENT_ID') and os.getenv('ITL_CLIENT_SECRET'):
-            return {
-                'client_id': os.getenv('ITL_CLIENT_ID'),
-                'client_secret': os.getenv('ITL_CLIENT_SECRET'),
-                'source': 'environment'
-            }
-        
         # Try mounted secrets (Kubernetes)
         secret_path = Path('/etc/secrets/keycloak')
         client_id_file = secret_path / 'client-id'

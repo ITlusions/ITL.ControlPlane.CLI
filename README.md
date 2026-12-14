@@ -3,7 +3,7 @@
 ![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)
 ![Development](https://img.shields.io/badge/development-in%20progress-yellow?style=flat-square)
 
-> **Alpha** — This project is under active development. APIs, data models, and behaviour may change without notice.
+> **Alpha** - This project is under active development. APIs, data models, and behaviour may change without notice.
 
 Unified management CLI for the ITL Control Plane platform.
 
@@ -86,9 +86,9 @@ for the full plugin ecosystem (how to install one, write one, or add a new one t
 | `KEYCLOAK_URL`             | Keycloak server URL                    |
 | `KEYCLOAK_REALM`           | Keycloak realm                         |
 | `KEYCLOAK_CLIENT_ID`       | Service account client ID              |
-| `KEYCLOAK_CLIENT_SECRET`   | Service account client secret          |
+| `KEYCLOAK_CLIENT_SECRET`   | Not read; use `--client-secret-stdin`/`--client-secret-file` |
 | `CONTROLPLANE_API_URL`     | ITL Control Plane API Gateway URL      |
-| `CONTROLPLANE_TOKEN`       | Auth token (overrides cached token)    |
+| `CONTROLPLANE_TOKEN`       | Not read; use `itlc login` or `--token-stdin` |
 | `DATABASE_URL`             | PostgreSQL connection string (seed)    |
 
 ## Architecture
@@ -132,7 +132,7 @@ docker run --rm itlc whoami
 
 ```bash
 # Install with all extras in editable mode
-pip install -e ".[all,dev]"
+pip install -e ".[dev]"
 
 # Run tests
 pytest

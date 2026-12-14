@@ -52,8 +52,8 @@ src/itlc/
 ## Available Commands
 
 ```bash
-# Get access token
-itlc get-token --client-id=<id> --client-secret=<secret>
+# Get access token (secret from a file, or piped in with --client-secret-stdin)
+itlc get-token --client-id=<id> --client-secret-file <path-to-secret-file>
 
 # Show configuration
 itlc config
@@ -78,14 +78,11 @@ Set these for automatic credential discovery:
 $env:KEYCLOAK_URL = "https://sts.itlusions.com"
 $env:KEYCLOAK_REALM = "itlusions"
 
-# Service account credentials
+# Service account ID (not a secret)
 $env:KEYCLOAK_CLIENT_ID = "your-service-account"
-$env:KEYCLOAK_CLIENT_SECRET = "your-secret"
-
-# Alternative names also supported
-$env:ITL_CLIENT_ID = "your-service-account"
-$env:ITL_CLIENT_SECRET = "your-secret"
 ```
+
+The client secret is never read from an environment variable. `KEYCLOAK_CLIENT_SECRET` and `ITL_CLIENT_SECRET` were removed. Supply the secret with `--client-secret-stdin`, `--client-secret-file PATH`, or a hidden prompt in a terminal. In Kubernetes, mount the secret as files in `/etc/secrets/keycloak/` (`client-id` and `client-secret`) and `itlc` picks them up without any environment variable.
 
 ## Token Cache
 
@@ -113,33 +110,32 @@ The CLI tool complements the ITL website token generation:
 ### Basic Token Acquisition
 
 ```bash
-# Set credentials
+# Client ID from the environment; secret from a file readable only by the script user
 export KEYCLOAK_CLIENT_ID=my-service-account
-export KEYCLOAK_CLIENT_SECRET=my-secret
 
-# Get token (cached for future use)
-TOKEN=$(itlc get-token --output=token)
-
-# Use token
+# Get token (kept in a shell variable only; never export it or print it)
+TOKEN=$(itlc get-token --client-secret-file ~/.itl/my-service-account.secret --output token)
 curl -H "Authorization: Bearer $TOKEN" https://api.example.com/data
 ```
 
 ### CI/CD Pipeline
 
 ```yaml
-# GitHub Actions example
+# GitHub Actions example: the secret goes in on stdin, never on the command line
 - name: Get API Token
+  env:
+    CLIENT_ID: ${{ secrets.KEYCLOAK_CLIENT_ID }}
+    CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
   run: |
-    TOKEN=$(itlc get-token \
-      --client-id=${{ secrets.KEYCLOAK_CLIENT_ID }} \
-      --client-secret=${{ secrets.KEYCLOAK_CLIENT_SECRET }} \
-      --output=token)
-    echo "::add-mask::$TOKEN"
-    echo "API_TOKEN=$TOKEN" >> $GITHUB_ENV
+    printf '%s' "$CLIENT_SECRET" | itlc get-token \
+      --client-id="$CLIENT_ID" \
+      --client-secret-stdin \
+      --output=token > "$RUNNER_TEMP/api-token"
+    chmod 600 "$RUNNER_TEMP/api-token"
 
 - name: Call API
   run: |
-    curl -H "Authorization: Bearer $API_TOKEN" \
+    curl -H "Authorization: Bearer $(cat "$RUNNER_TEMP/api-token")" \
       https://api.example.com/deploy
 ```
 
@@ -163,18 +159,22 @@ spec:
             pip install itlc
             TOKEN=$(itlc get-token --output=token)
             curl -H "Authorization: Bearer $TOKEN" https://api.example.com/data
-        env:
-        - name: KEYCLOAK_CLIENT_ID
-          valueFrom:
-            secretKeyRef:
-              name: keycloak-credentials
-              key: client-id
-        - name: KEYCLOAK_CLIENT_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: keycloak-credentials
-              key: client-secret
+        volumeMounts:
+        - name: keycloak-credentials
+          mountPath: /etc/secrets/keycloak
+          readOnly: true
+      volumes:
+      - name: keycloak-credentials
+        secret:
+          secretName: keycloak-credentials
+          items:
+          - key: client-id
+            path: client-id
+          - key: client-secret
+            path: client-secret
 ```
+
+The Secret is mounted as files, so no credential is set as an environment variable. `itlc get-token` reads `/etc/secrets/keycloak/client-id` and `/etc/secrets/keycloak/client-secret` when no secret option is given.
 
 ## Testing
 
@@ -277,7 +277,7 @@ itlc config
 # Test manually
 itlc get-token \
   --client-id=test \
-  --client-secret=test \
+  --client-secret-file ./test.secret \
   --keycloak-url=https://sts.itlusions.com \
   --realm=itlusions \
   --output=json

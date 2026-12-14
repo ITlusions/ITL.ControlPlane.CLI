@@ -141,16 +141,17 @@ kubectl exec -it my-pod -- bash
 
 ### CI/CD Workflow
 ```bash
-# Service account authentication
+# Service account authentication: the secret comes from a file (or --client-secret-stdin),
+# never from an environment variable. KEYCLOAK_CLIENT_SECRET is no longer read.
 export KEYCLOAK_CLIENT_ID=github-actions
-export KEYCLOAK_CLIENT_SECRET=${{ secrets.KEYCLOAK_SECRET }}
 
-# Get token
-TOKEN=$(itlc get-token --output=token)
-
-# Configure kubectl
+# Configure kubectl to fetch tokens through itlc (no token in the kubeconfig or on the command line)
 kubectl config set-credentials sa \
-  --token=$TOKEN
+  --exec-api-version=client.authentication.k8s.io/v1beta1 \
+  --exec-command=itlc \
+  --exec-arg=get-token \
+  --exec-arg=--client-secret-file=/run/secrets/keycloak-client-secret \
+  --exec-arg=--output=token
 
 # Deploy
 kubectl apply -f deployment.yaml

@@ -16,12 +16,12 @@ All commands communicate with the API Gateway, which routes requests to the Core
 ## Prerequisites
 
 1. **API Gateway Running**: Ensure the ITL Control Plane API Gateway is accessible
-2. **Authentication**: Obtain a valid authentication token (via `itlc login` or service account)
+2. **Authentication**: Log in once with `itlc login`. Resource commands use that login session (stored in the OS keyring). Scripts that cannot use the session pass a token on stdin with `--token-stdin` (see [Authentication](#authentication)).
 3. **Environment Variables**:
    ```bash
    export CONTROLPLANE_API_URL="http://localhost:8080"  # or production URL
-   export CONTROLPLANE_TOKEN="your-jwt-token"
    ```
+   No variable or flag carries an access token or client secret. There is no `--token` option and no `CONTROLPLANE_TOKEN`.
 
 ## Tenant Management
 
@@ -263,30 +263,34 @@ itlc managementgroup delete platform-mg --yes
 
 ### Using Interactive Login
 ```bash
-# Login interactively
+# Login interactively (stored in the OS keyring)
 itlc login
 
-# Commands automatically use cached token
+# Commands use the login session automatically
 itlc tenant list
 ```
 
-### Using Service Account Token
+### Using a Service Account in Scripts
+Service account credentials are not passed as arguments or environment variables. Keep the client secret in a file that only the script user can read, and pass it with `--client-secret-file` (or pipe it with `--client-secret-stdin`). `get-token` prints the token on stdout, so pipe it into a resource command with `--token-stdin`:
+
 ```bash
-# Get service account token
-TOKEN=$(itlc get-token --client-id my-app --client-secret secret --output token)
+# Get a token from a secret file and use it for one command
+itlc get-token --client-id my-app --client-secret-file ~/.itl/my-app.secret --output token \
+    | itlc tenant list --token-stdin
 
-# Use token for commands
-export CONTROLPLANE_TOKEN=$TOKEN
-itlc tenant list
+# Or pipe the secret in from stdin
+cat ~/.itl/my-app.secret | itlc get-token --client-id my-app --client-secret-stdin --output token \
+    | itlc tenant list --token-stdin
 ```
+
+Omit both secret options to be prompted for the secret with hidden input (only when running in a terminal).
 
 ### Using Environment Variables
 ```bash
-# Set once
+# Set once (API URL only; tokens and secrets are never read from the environment)
 export CONTROLPLANE_API_URL="https://api.itlusions.com"
-export CONTROLPLANE_TOKEN="eyJhbGc..."
 
-# Run commands without flags
+# Run commands without flags; they use the itlc login session
 itlc tenant create my-tenant
 itlc subscription list
 ```
@@ -294,9 +298,8 @@ itlc subscription list
 ## Complete Workflow Example
 
 ```bash
-# 1. Setup environment
+# 1. Setup environment (run once: itlc login)
 export CONTROLPLANE_API_URL="http://localhost:8080"
-export CONTROLPLANE_TOKEN=$(itlc get-token --client-id admin --client-secret secret --output token)
 
 # 2. Create tenant
 TENANT_ID=$(itlc tenant create acme-corp \
@@ -397,7 +400,7 @@ $ itlc tenant get nonexistent
 # Missing authentication
 $ itlc tenant list
 ✗ Failed to list tenants
-  - Check CONTROLPLANE_TOKEN is set
+  - Check you are logged in (`itlc whoami`; log in with `itlc login`)
   - Verify API Gateway URL is correct
 
 # Network error
@@ -476,9 +479,9 @@ itlc whoami
 # Get fresh token
 itlc login
 
-# Test with explicit token
-TOKEN=$(itlc get-token --client-id admin --client-secret secret --output token)
-itlc tenant list --token $TOKEN
+# Test with a token from a service account (secret read from a file, token piped in)
+itlc get-token --client-id admin --client-secret-file ~/.itl/admin.secret --output token \
+    | itlc tenant list --token-stdin
 ```
 
 ### Resource Already Exists
@@ -500,13 +503,15 @@ set -e
 
 # Setup
 export CONTROLPLANE_API_URL="http://localhost:8080"
-TOKEN=$(itlc get-token --client-id admin --client-secret $SECRET --output token)
-export CONTROLPLANE_TOKEN=$TOKEN
+SECRET_FILE="$HOME/.itl/admin.secret"   # readable only by the script user
+get_token() {
+    itlc get-token --client-id admin --client-secret-file "$SECRET_FILE" --output token
+}
 
-# Create resources
-TENANT=$(itlc tenant create demo-tenant --output id)
-SUB=$(itlc subscription create demo-sub --tenant-id $TENANT --output id)
-RG=$(itlc resourcegroup create demo-rg $SUB --location westeurope --output id)
+# Create resources (each command gets a fresh token from stdin)
+TENANT=$(get_token | itlc tenant create demo-tenant --token-stdin --output id)
+SUB=$(get_token | itlc subscription create demo-sub --tenant-id "$TENANT" --token-stdin --output id)
+RG=$(get_token | itlc resourcegroup create demo-rg "$SUB" --location westeurope --token-stdin --output id)
 
 echo "Created: $TENANT -> $SUB -> $RG"
 ```
@@ -515,13 +520,12 @@ echo "Created: $TENANT -> $SUB -> $RG"
 ```powershell
 # Setup
 $env:CONTROLPLANE_API_URL = "http://localhost:8080"
-$token = itlc get-token --client-id admin --client-secret $secret --output token
-$env:CONTROLPLANE_TOKEN = $token
+$secretFile = "$HOME\.itl\admin.secret"   # readable only by the script user
 
-# Create resources
-$tenant = itlc tenant create demo-tenant --output id
-$sub = itlc subscription create demo-sub --tenant-id $tenant --output id
-$rg = itlc resourcegroup create demo-rg $sub --location westeurope --output id
+# Create resources (each command gets a fresh token piped in with --token-stdin)
+$tenant = itlc get-token --client-id admin --client-secret-file $secretFile --output token | itlc tenant create demo-tenant --token-stdin --output id
+$sub = itlc get-token --client-id admin --client-secret-file $secretFile --output token | itlc subscription create demo-sub --tenant-id $tenant --token-stdin --output id
+$rg = itlc get-token --client-id admin --client-secret-file $secretFile --output token | itlc resourcegroup create demo-rg $sub --location westeurope --token-stdin --output id
 
 Write-Host "Created: $tenant -> $sub -> $rg"
 ```
@@ -531,15 +535,24 @@ Write-Host "Created: $tenant -> $sub -> $rg"
 import subprocess
 import json
 import os
+from pathlib import Path
 
 # Setup
 os.environ['CONTROLPLANE_API_URL'] = 'http://localhost:8080'
-token = subprocess.check_output(['itlc', 'get-token', '--client-id', 'admin', 
-                                '--client-secret', secret, '--output', 'token']).decode().strip()
-os.environ['CONTROLPLANE_TOKEN'] = token
+secret = Path.home().joinpath('.itl', 'admin.secret').read_text(encoding='utf-8').strip()
 
-# Create tenant
-result = subprocess.check_output(['itlc', 'tenant', 'create', 'my-tenant', '--output', 'json'])
+def get_token():
+    # The secret goes to stdin, never onto the command line
+    return subprocess.run(
+        ['itlc', 'get-token', '--client-id', 'admin', '--client-secret-stdin', '--output', 'token'],
+        input=secret, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+# Create tenant: the token goes to stdin via --token-stdin
+result = subprocess.run(
+    ['itlc', 'tenant', 'create', 'my-tenant', '--token-stdin', '--output', 'json'],
+    input=get_token(), capture_output=True, text=True, check=True,
+).stdout
 tenant = json.loads(result)
 print(f"Created tenant: {tenant['id']}")
 ```

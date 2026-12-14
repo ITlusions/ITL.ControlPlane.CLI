@@ -23,7 +23,7 @@ NC='\033[0m' # No Color
 
 # Check if running as root
 if [ "$EUID" -ne 0 ]; then 
-    echo -e "${RED}✗ This script must be run as root (use: sudo bash setup-kubeadm-oidc.sh)${NC}"
+    echo -e "${RED}FAIL: This script must be run as root (use: sudo bash setup-kubeadm-oidc.sh)${NC}"
     exit 1
 fi
 
@@ -40,7 +40,7 @@ OIDC_GROUPS_CLAIM="groups"
 
 echo "Step 1: Creating backup directory..."
 mkdir -p "$BACKUP_DIR"
-echo -e "${GREEN}✓ Backup directory: $BACKUP_DIR${NC}"
+echo -e "${GREEN}OK: Backup directory: $BACKUP_DIR${NC}"
 
 echo ""
 echo "Step 2: Backing up existing configurations..."
@@ -48,19 +48,19 @@ echo "Step 2: Backing up existing configurations..."
 # Backup current manifests
 if [ -d /etc/kubernetes/manifests ]; then
     cp -r /etc/kubernetes/manifests "$BACKUP_DIR/manifests"
-    echo -e "${GREEN}✓ Backed up /etc/kubernetes/manifests${NC}"
+    echo -e "${GREEN}OK: Backed up /etc/kubernetes/manifests${NC}"
 fi
 
 # Backup existing kubeadm config if present
 if [ -f "$KUBEADM_CONFIG_FILE" ]; then
     cp "$KUBEADM_CONFIG_FILE" "$BACKUP_DIR/kubeadm-config.yaml.existing"
-    echo -e "${GREEN}✓ Backed up existing $KUBEADM_CONFIG_FILE${NC}"
+    echo -e "${GREEN}OK: Backed up existing $KUBEADM_CONFIG_FILE${NC}"
 fi
 
 # Backup current kube-apiserver manifest
 if [ -f /etc/kubernetes/manifests/kube-apiserver.yaml ]; then
     cp /etc/kubernetes/manifests/kube-apiserver.yaml "$BACKUP_DIR/kube-apiserver.yaml.current"
-    echo -e "${GREEN}✓ Backed up current kube-apiserver.yaml${NC}"
+    echo -e "${GREEN}OK: Backed up current kube-apiserver.yaml${NC}"
 fi
 
 echo ""
@@ -70,13 +70,13 @@ echo "Step 3: Extracting current cluster configuration..."
 CURRENT_CONFIG=$(kubeadm config view)
 K8S_VERSION=$(echo "$CURRENT_CONFIG" | grep "kubernetesVersion:" | head -1 | awk '{print $2}')
 
-echo -e "${GREEN}✓ Current Kubernetes version: $K8S_VERSION${NC}"
+echo -e "${GREEN}OK: Current Kubernetes version: $K8S_VERSION${NC}"
 
 echo ""
 echo "Step 4: Creating kubeadm configuration directory..."
 mkdir -p "$KUBEADM_CONFIG_DIR"
 chmod 755 "$KUBEADM_CONFIG_DIR"
-echo -e "${GREEN}✓ Directory created: $KUBEADM_CONFIG_DIR${NC}"
+echo -e "${GREEN}OK: Directory created: $KUBEADM_CONFIG_DIR${NC}"
 
 echo ""
 echo "Step 5: Creating kubeadm configuration with OIDC..."
@@ -115,24 +115,24 @@ nodeRegistration:
 KUBEADM_EOF
 
 chmod 644 "$KUBEADM_CONFIG_FILE"
-echo -e "${GREEN}✓ Kubeadm configuration created${NC}"
+echo -e "${GREEN}OK: Kubeadm configuration created${NC}"
 
 echo ""
 echo "Step 6: Verifying kubeadm configuration..."
 
 # Validate YAML syntax
 if python3 -c "import yaml; yaml.safe_load(open('$KUBEADM_CONFIG_FILE'))" 2>/dev/null; then
-    echo -e "${GREEN}✓ YAML syntax valid${NC}"
+    echo -e "${GREEN}OK: YAML syntax valid${NC}"
 else
-    echo -e "${RED}✗ YAML syntax invalid!${NC}"
+    echo -e "${RED}FAIL: YAML syntax invalid!${NC}"
     exit 1
 fi
 
 # Verify OIDC flags are present
 if grep -q "oidc-issuer-url" "$KUBEADM_CONFIG_FILE"; then
-    echo -e "${GREEN}✓ OIDC flags present in configuration${NC}"
+    echo -e "${GREEN}OK: OIDC flags present in configuration${NC}"
 else
-    echo -e "${RED}✗ OIDC flags missing!${NC}"
+    echo -e "${RED}FAIL: OIDC flags missing!${NC}"
     exit 1
 fi
 
@@ -145,9 +145,9 @@ echo ""
 echo "Step 8: Testing kubeadm upgrade plan with config..."
 # This validates the config without making changes
 if kubeadm upgrade plan --config="$KUBEADM_CONFIG_FILE" 2>/dev/null | head -5; then
-    echo -e "${GREEN}✓ Kubeadm config validated${NC}"
+    echo -e "${GREEN}OK: Kubeadm config validated${NC}"
 else
-    echo -e "${YELLOW}⚠ Warning: Could not validate with upgrade plan, but config file is valid${NC}"
+    echo -e "${YELLOW}WARN: Warning: Could not validate with upgrade plan, but config file is valid${NC}"
 fi
 
 echo ""
@@ -159,11 +159,11 @@ Kubernetes Version: $K8S_VERSION
 OIDC Issuer: $OIDC_ISSUER
 OIDC Client ID: $OIDC_CLIENT_ID
 EOF
-echo -e "${GREEN}✓ Setup metadata saved${NC}"
+echo -e "${GREEN}OK: Setup metadata saved${NC}"
 
 echo ""
 echo "========================================="
-echo -e "${GREEN}✓ OIDC Persistence Setup Complete!${NC}"
+echo -e "${GREEN}OK: OIDC Persistence Setup Complete!${NC}"
 echo "========================================="
 echo ""
 echo "Next Steps:"

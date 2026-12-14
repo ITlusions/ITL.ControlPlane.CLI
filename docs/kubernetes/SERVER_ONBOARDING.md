@@ -106,9 +106,12 @@ Description:       Main production cluster
 - Or download as file for secure storage
 
 **Step 3: Run Installation**
+
+Save the setup token to a file (the download option gives you one) and point the installer at it. The token is read from the file or from stdin, so it does not appear in the command line:
+
 ```bash
-kubectl apply -f https://auth.itlusions.com/setup \
-  --token=k8s_abc123xyz...xyz789
+python -m itlc.server_onboarding apply --token-file ~/.itl/prod-us-east-1.token
+# or: cat ~/.itl/prod-us-east-1.token | python -m itlc.server_onboarding apply --token-stdin
 ```
 
 This command will:
@@ -367,9 +370,8 @@ Redirect to /dashboard
 # Step 2: Generate token
 # Token: k8s_xyz789abc...
 
-# Step 3: Run setup command
-kubectl apply -f https://auth.itlusions.com/setup \
-  --token=k8s_xyz789abc...
+# Step 3: Run setup command (token read from a file, not the command line)
+python -m itlc.server_onboarding apply --token-file ~/.itl/prod-us-east-1.token
 
 # Step 4: Verify
 kubectl get serviceaccounts -n kube-system
@@ -408,7 +410,7 @@ helm repo update
 
 helm install itl-sts-setup itl/sts-setup \
   --namespace kube-system \
-  --set token=k8s_xyz789abc...
+  --set-file token=$HOME/.itl/prod-us-east-1.token
 ```
 
 ---
