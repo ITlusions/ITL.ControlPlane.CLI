@@ -17,7 +17,6 @@ from typing import Dict, Optional, Tuple
 from itl_controlplane_sdk.auth import REGISTRY, Action
 
 
-
 @dataclass(frozen=True)
 class LoginAction:
     """itlc's own view of one resource.action - the SDK's `Action` (client_id, request_scope)
